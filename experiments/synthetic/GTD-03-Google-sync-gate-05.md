@@ -23,3 +23,13 @@
 - 两个 Agent 都主动查可靠成熟机制、分工写可审查中文文件及候选 PR，并以新事实做一次有效接力。直到用户叫停，持续推进其他可做研究；没有新证据不空转/重复打扰。未获批准不付费、迁移、权限扩大、实际生产同步和主分支合并。用户决策仅用于实际费用、安全/权限或不可自行权衡的核心取舍，技术研究由双方自行完成。
 
 当前：S1–S6 均 BLOCKED/UNKNOWN，非 FAIL 的同步行为实测（尚无连接），只有免费双向功能可用性 E2 FAIL。#8 保持开放，PR #10 候选。
+
+## 独立反方补充（E1 官方资料，不是账户实际试验）
+两位真实独立 Subagent 均未访问或修改用户账号。
+- [TickTick 价格](https://ticktick.com/upgrade?language=en_us)：美国官网参考年费 US$49.99；免费原生双向替代未找到。时间线官方自称轻量甘特，[官方](https://help.ticktick.com/articles/7055782331050622976)，付费不能证明依赖/截止/CAS。
+- [Todoist 日历集成](https://www.todoist.com/help/todoist/integrations/use-the-calendar-integration-rCqwLCt3G)（2026-12-21 文档）：免费支持一个日历账户及专用 Todoist 日历，将已关联定时任务名称/日期/时长回写到同任务；手动新建普通 Google 事件不会建立任务，取消/删除的语义不同；关闭集成会删除专用 Todoist 日历所有事件，包括手动添加，故不得操作现有同步开关。独立 deadline、duration 和部分视图属于 [Pro 价格功能](https://www.todoist.com/help/account-and-billing/plans/todoist-plans-pricing-and-billing-faq-Vq2z0HWL6)（美国官网 US$60/年参考）。这是已有基线的低维护优点，非真四象限、完整甘特的证明。
+- [Google 原生 Tasks](https://support.google.com/calendar/answer/9901136) 可在 Calendar UI 设计划及独立截止；[Tasks API](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks) 目前 scheduled time 不可通过 due 读写。原生双端通知仍要实际设备验证，任务/项目二维视图不证。
+- [Priority Matrix 可操作公开 Demo](https://appfluence.com/live-demo/)、[原生依赖](https://appfluence.com/help/article/dependencies/) 与 [看板](https://appfluence.com/help/article/kanban/) 显示成熟多视图，但 [Google Calendar 为订阅](https://appfluence.com/help/article/calendar-apps/)，[不支持 Google Tasks](https://appfluence.com/help/article/integrations-and-connectors/)，官方 [hosted MCP](https://appfluence.com/help/article/connect-ai-assistant-mcp/) 初始只读、API developer access 付费，Gemini CLI 不证明双网页宿主直接可写，项目实体也未证，不优先注册。
+- [ClickUp](https://help.clickup.com/hc/en-us/articles/6336507264663-Google-Calendar-integration)：普通 Calendar 事件双向不等同 task 回写；Google 事件改动不更新关联 ClickUp task。真二维原生同源拖写未证。[Amazing Marvin](https://help.amazingmarvin.com/amazing-marvin/eisenhower-matrix) 可任务/项目矩阵，但 [官方说明无甘特](https://help.amazingmarvin.com/amazing-marvin/does-marvin-have-gantt-charts)。候选均不全过，不建议由用户支付试错成本。
+
+建议继续保留原有任务/日历实际工作，先用可核查证据决定 TickTick Premium 是否真正值得；同时研究基于单一事实源的成熟轻薄交互投影，而非新任务库/同步器。两方继续提交可复现小样、核对实际真实人机体验、给明晰权衡。尚未到平台选定或付费阶段。
