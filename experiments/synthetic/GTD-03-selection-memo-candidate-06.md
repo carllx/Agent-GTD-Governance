@@ -16,3 +16,8 @@
 - 7日：双方合并实测矩阵、实际日常操作成本、通知和失败恢复记录，给用户可采纳的推荐和必要取舍。如果任一关键需求仍未满足，明确当前最佳可逆临时工作流及下一条有证据的研究路线；不能把核心缺口私自降级成偏好。回退条件：有静默覆盖、日期或硬截止漂移、双写冲突、重复通知、三份任务数据、不可接受维护/付费，则不迁移，不连接真实日历。
 
 已获授权：两个合成样板和独立空白测试日历，均非真实任务；现有真实数据和设置不动。决策以实际人类界面和体验、少工具和少维护为先，不以模型共识替代实际证据。用户要求持续自主推进直到叫停；仅对必要的付款、账号授权或无法从证据解决的价值取舍请求决定。本备忘录是可校对候选，非最终选型批准。
+
+## 反审补充：Google 官方 MCP 新证据（E1）
+须收窄此前“Tasks API 无时刻”的表述：[REST v1 Task](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks) 的 due 只保日期，12月16日新增独立 deadline 亦仅日级且不适用于循环；然而 [Google Tasks 官方 MCP update_task](https://developers.google.com/workspace/tasks/reference/mcp/tools_list/update_task) 已明确支持 scheduledDate、scheduledTime 和 timeZone，任务ID不能假定与REST互换；[发布记录](https://developers.google.com/workspace/tasks/release-notes) 证实 11 月 24 日 GA、12月15日增工具/字段。故 **Google Calendar/Tasks 真单源路线需重新入围**，但当前 Dot 工具目录无Google Tasks 专用MCP，双宿主账号、接入与认证未证。官方 [配置指南](https://developers.google.com/workspace/tasks/guides/configure-mcp-server) 需要 Cloud 项目和 OAuth 客户端，禁止擅自扩权限；[Google iOS 提醒](https://support.google.com/tasks/answer/9901136?co=GENIE.Platform%3DiOS) 日级截止 9AM，不是任意时刻或跨平台保证；独立时点硬截止、duration、项目/依赖及四象限仍是缺口。不可把 Google Tasks 当做 Notion/TickTick/Todoist 的第三提醒库，不额外造同步器。两方在权限允许前先核真正现成单源产品与两宿主支持，已有日历日常工作照旧。
+
+另两个现成 Todoist 扩展：[Ganttify](https://www.todoist.com/integrations/project-management) 支持原生图表交互但 [依赖仅存 Ganttify](https://help.gantt-chart.com/article/dependencies-in-todoist/) 不能冒充单事实源；[Eisenhower Matrix for Todoist](https://eisenhowertodoist.com/todoist-eisenhower-matrix/) 以任务优先级/标签写回，实际项目级拖放未证明、试用后付费且 OAuth 有额外范围。不能拼装这两个工具宣称通过。唯一下一步是独立评估真正同源的现成轻薄视图；不先自研，不重做已否决原生看板。
