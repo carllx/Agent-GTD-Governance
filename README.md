@@ -1,23 +1,23 @@
-# Agent GTD Governance
+# 多智能体 GTD 治理与协作协议（Agent GTD Governance）
 
-跨生态 Agent GTD 治理与协作协议研究框架 / Cross-ecosystem agent governance research.
+跨生态 AI Agent 个人事务管理机制研究框架。
 
-## Purpose / 目标
-探索一种最小、可验证、可持续修正的个人事务管理机制：不同 AI 平台独立提出问题、审查方案、验证修改并维护共同协议。This repository is a research and shared method/skill platform, not a personal GTD database.
+## 目标
+探索一种最小、可验证、可持续修正的个人事务管理机制：不同 AI 平台独立提出问题、审查方案、验证修改并维护共同协议。本仓库是研究与共享方法、技能（Skill）平台，而非个人 GTD 数据库。
 
-## Boundary / 边界
-- GitHub: generic protocols, issues, versioned decisions, code, reusable skills and synthetic tests only.
-- Task managers and calendars remain their own data sources; no actual task, schedule, student record, private conversation, personal identifier or secret belongs here.
-- No direct mutation of real tasks/calendars, new integrations, paid services or account permissions is authorized by this repository.
-- All bootstrap rules are **candidates** until reviewed and explicitly adopted. Do not equate a model's simulated analysis with actual cross-host execution.
+## 边界
+- GitHub 仅存放通用协议、议题（Issue）、有版本记录的决策、代码、可复用技能及合成测试。
+- 任务管理器与日历各自保留真实数据；本仓禁止存放真实任务、日程、学生记录、私人对话、个人标识或秘密凭据。
+- 本仓不授权直接修改真实任务或日程、建立新集成、购买服务或改变账号权限。
+- 启动规则均为候选，须经审查及明确采纳。不得将模型模拟分析等同于真实跨宿主执行。
 
-## Workflow / 工作方式
-One issue = one testable problem. Independent proposals → concrete counterexample → revision → independent validation → decision. Preserve dissent and linked issues; use PRs for changes to protocols and shared skills. Avoid recursive triggers; manual handoff is the initial transport.
+## 工作方式
+一个议题对应一个可验证的问题。独立提案 → 具体反例 → 修订 → 独立验证 → 裁决。保留异议和关联议题，通过拉取请求（Pull Request，PR）修改协议及共享技能。避免递归触发；启动阶段采用人工触发交接。
 
-## Entry points
-- [AGENTS.md](AGENTS.md): participant rules.
-- [Round 2 candidate](docs/drafts/round-02.md): proposed protocol and open objections.
-- [Synthetic fixture](experiments/synthetic/FIXTURE-RW-01.json): fictional conflict scenario; no source-account data.
+## 入口
+- [AGENTS.md](AGENTS.md)：参与者规则。
+- [第二轮候选协议](docs/drafts/round-02.md)：协议提案及未决异议。
+- [合成夹具](experiments/synthetic/FIXTURE-RW-01.json)：虚构冲突场景，不含真实账号数据。
+- [中英专业术语及参考资料](docs/terminology.md)：术语约定与方法来源。
 
-Initial status: BOOTSTRAP / research only. No automated cross-platform loop or production integration has been verified.
-
+初始状态：BOOTSTRAP / 仅研究。原启动记录尚未验证自动跨平台循环或生产集成；后续实验以对应议题和实际证据为准。
