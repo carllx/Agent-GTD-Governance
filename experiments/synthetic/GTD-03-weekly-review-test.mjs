@@ -71,13 +71,15 @@ export function runV10(fixture){
  const remainingHours=(Date.parse(p5.hard_deadline)-Date.parse(asof))/3600000;
  // 仅演示确认过的实际周期内不重复；不声称已有持久化去重或设备观察。
  // 回顾提示独立于硬风险层：周期未知不自动推送回顾，但真实硬风险仍独立展示。
- const shouldSurface=(cycle,seen,materialChange)=>Boolean(cycle)&&(cycle!==seen||materialChange===true);
+ const key=(cycle,item,signal,evidenceVersion)=>cycle?JSON.stringify([cycle,item,signal,evidenceVersion]):null;
+ const shouldSurface=(cycle,item,signal,evidenceVersion,seen,materialChange=false)=>Boolean(cycle)&&(materialChange===true||!seen.has(key(cycle,item,signal,evidenceVersion)));
  const results=[
   {id:"GM01",what:"M1距最后已记录推进的民用日期差，不等于证实持续停滞",expected:{daysSinceRecorded:21,path:"CURRENT_ACTION_UNVERIFIED",planStart:null,importance:"high",urgency:"not_urgent"},actual:{daysSinceRecorded:civilDayDiff(d.last_progressed_at,day),path:m1.path,planStart:d.plan_start,importance:p3.importance,urgency:p3.effective_urgency}},
   {id:"GM02",what:"D未排期却明确可执行；不能将0排期当0下一行动",expected:{path:"HAS_CONFIRMED_NEXT_ACTION",nextIds:["D"],planStart:null},actual:{path:dReady.path,nextIds:dReady.nextIds,planStart:d.plan_start}},
   {id:"GM03",what:"M2等候与日期级截止只是民用日期差，无约定回访则未知",expected:{daysSinceAsked:14,daysToDueDate:7,followup:"WAITING_FOLLOWUP_UNKNOWN",action:"DO_NOT_CREATE_DUPLICATE"},actual:{daysSinceAsked:civilDayDiff(w1.asked_at,day),daysToDueDate:civilDayDiff(day,w1.hard_deadline),followup:wait.followup,action:wait.action}},
   {id:"GM04",what:"P5客观2h风险与人工不急锁并存",expected:{remainingHours:2,lock:true,effective:"not_urgent"},actual:{remainingHours,lock:p5.override_lock,effective:p5.effective_urgency}},
-  {id:"GM05",what:"同一已确认回顾周期不重复提示；实质新风险例外；未知周期不自动推送",expected:{first:true,repeat:false,newRisk:true,unknownCycle:false},actual:{first:shouldSurface("review-01",null,false),repeat:shouldSurface("review-01","review-01",false),newRisk:shouldSurface("review-01","review-01",true),unknownCycle:shouldSurface(null,null,false)}}
+  {id:"GM05",what:"同一已确认回顾周期不重复提示；实质新风险例外；未知周期不自动推送",expected:{first:true,repeat:false,newRisk:true,unknownCycle:false},actual:{first:shouldSurface("review-01","W1","waiting","v1",new Set()),repeat:shouldSurface("review-01","W1","waiting","v1",new Set([key("review-01","W1","waiting","v1")])),newRisk:shouldSurface("review-01","W1","waiting","v2",new Set([key("review-01","W1","waiting","v1")]),true),unknownCycle:shouldSurface(null,"W1","waiting","v1",new Set())}},
+  {id:"GM06",what:"同一回顾周期不同事项/发生期独立展现，不按标题或周期全局吞掉",expected:{sameSeen:false,otherItem:true,otherOccurrence:true},actual:{sameSeen:shouldSurface("review-01","E@2027-01-05","review","v1",new Set([key("review-01","E@2027-01-05","review","v1")])),otherItem:shouldSurface("review-01","P1V","review","v1",new Set([key("review-01","P5V","review","v1")])),otherOccurrence:shouldSurface("review-01","E@2027-01-12","review","v1",new Set([key("review-01","E@2027-01-05","review","v1")]))}}
  ];
  return results.map(x=>({...x,pass:JSON.stringify(x.actual)===JSON.stringify(x.expected)}))
 }
