@@ -1,0 +1,57 @@
+{
+  "fixture_id": "FIXTURE-RW-01",
+  "synthetic": true,
+  "version": 1,
+  "timezone": "Asia/Shanghai",
+  "as_of": "2027-01-10T20:00:00+08:00",
+  "tasks": [
+    {
+      "id": "A",
+      "kind": "fictional course review materials",
+      "hard_deadline": "2027-01-12T18:00:00+08:00",
+      "remaining_min": 240,
+      "splittable": true
+    },
+    {
+      "id": "B",
+      "kind": "fictional illustration draft",
+      "hard_deadline": "2027-01-12T20:00:00+08:00",
+      "remaining_min": 300,
+      "splittable": false
+    }
+  ],
+  "available_focus_windows": [
+    {
+      "start": "2027-01-11T09:00:00+08:00",
+      "end": "2027-01-11T11:00:00+08:00"
+    },
+    {
+      "start": "2027-01-12T14:00:00+08:00",
+      "end": "2027-01-12T18:00:00+08:00"
+    }
+  ],
+  "rule_candidate": {
+    "window_hours": 48,
+    "net_deficit_threshold_min": 120,
+    "operator": ">",
+    "auto_calendar_write": false
+  },
+  "expected": {
+    "required_min": 540,
+    "available_min": 360,
+    "net_deficit_min": 180,
+    "b_contiguous_feasible": false,
+    "decision": "HUMAN_REVIEW",
+    "execution_sync": "mechanism_only",
+    "write_count": 0
+  },
+  "negative_cases": [
+    "exact threshold 120 minutes does not match >120",
+    "overlapping availability never counted twice",
+    "missing estimate returns UNKNOWN",
+    "alternative 1+5-hour windows keep deficit 180 but B fits",
+    "aggregate capacity sufficient but individual deadline cannot be met",
+    "dependency and noninterruptible constraints",
+    "stale or duplicate handoff; out-of-order action; crash before acceptance; no-evidence fuse"
+  ]
+}
