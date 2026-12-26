@@ -8,7 +8,7 @@
 :root{font-family:system-ui,sans-serif;color:#17252a;background:#f4f6f8}*{box-sizing:border-box}body{margin:0;padding:22px}main{max-width:1250px;margin:auto}h1{font-size:25px;margin:0}h2{font-size:18px}header{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;flex-wrap:wrap}small,.mute{color:#53646f}button,input,select{font:inherit}button{border:1px solid #aab9c8;background:white;padding:6px 9px;border-radius:7px;cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible{outline:3px solid #2563eb}nav{display:flex;gap:8px;margin:18px 0}.active{background:#173f59;color:white}section[hidden]{display:none}.matrix{display:grid;grid-template-columns:1fr 1fr;gap:12px}.quad{border:1px solid #c4d2da;background:#e9f1f4;border-radius:12px;padding:10px;min-height:145px}.quad:nth-child(1){background:#fff0ef}.quad:nth-child(2){background:#e7f1ff}.quad:nth-child(3){background:#fff6da}.quad:nth-child(4){background:#e9f3e8}.quad h3{margin:0 0 5px;font-size:16px}.card{border:1px solid #c5d0d7;background:white;border-radius:9px;padding:9px;margin:6px 0;box-shadow:0 2px 5px #0001;cursor:grab;line-height:1.3}.card strong{display:block}.card small{display:block}.card .tools{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}.card .tools button{font-size:12px;padding:4px 7px}.red{background:#ffe8e7;color:#a40017;display:block;margin:4px 0;padding:4px 6px;border-radius:4px;font-weight:650}.unknown{border:1px dashed #9dabb4;padding:10px;margin-top:12px;border-radius:9px}.unknown .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:7px}.notice{padding:9px;background:#fff9e8;border:1px solid #ddd4b7;border-radius:8px}.dragover{outline:3px solid #2563eb}.timeline{overflow:auto;background:white;border-radius:8px;padding:6px}.row{display:grid;grid-template-columns:185px repeat(27,34px);min-width:1103px;align-items:stretch;position:relative;min-height:37px;border-bottom:1px solid #e5e9ec}.row>*{grid-row:1}.name{grid-column:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;align-self:center;padding-right:4px}.day{font-size:11px;text-align:center;padding-top:7px;color:#607482;border-right:1px solid #f0f2f3}.bar{align-self:center;font-size:12px;white-space:nowrap;overflow:hidden;min-height:29px;background:#c7e4f6;cursor:grab;z-index:2;text-align:left;min-width:25px;padding:3px}.bar.completed{background:#e3e3e3;cursor:default}.endday{background:#ffe5e3}.row .bar:hover{z-index:3}.row .bar:focus{z-index:4}.audit pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#e9eff0;padding:8px;max-height:240px;overflow:auto;font-size:12px}.audit{margin-top:15px}dialog{border:1px solid #859aa8;border-radius:13px;max-width:760px;width:94%;padding:16px;max-height:90vh;overflow:auto}dialog::backdrop{background:#17252a80}#changes li,#issues li{margin:4px 0}.hard{color:#a40017;font-weight:700}.warning{color:#744900}.buttons{display:flex;justify-content:flex-end;gap:8px}.log{font-size:13px;margin-top:10px;min-height:20px}.board{display:grid;grid-template-columns:1fr 1fr;gap:12px}.scope{display:block;margin-top:8px}@media(max-width:700px){body{padding:8px}.matrix{gap:5px}.card{padding:5px}.quad{padding:5px}.card .tools button{font-size:11px}.quad h3{font-size:12px}}
 </style>
 <main>
-<header><div><h1>GTD-03 · 单源投影</h1><p>固定虚构夹具｜2027-01-05 09:00 +08:00｜无账号、无网络、无保存</p><small>48 小时阈值仅合成约定；日级计划时刻未知，日级硬截止按当日结束解释。</small></div><div><button id="selftest">运行逻辑自检</button> <button id="reset">恢复原夹具</button></div></header>
+<header><div><h1>GTD-03 · 单源投影</h1><p>固定虚构夹具｜2027-01-05 09:00 +08:00｜无账号、无网络、无保存</p><small>48 小时阈值仅合成约定；日级计划时刻未知，日级硬截止按当日结束解释。工作时区固定 Asia/Shanghai（本夹具 +08:00），源时间戳偏移只是时刻表示；其它 IANA 时区、DST 适配未验证并禁止在本小样排期。</small></div><div><button id="selftest">运行逻辑自检</button> <button id="reset">恢复原夹具</button></div></header>
 <p class="notice">这是合成交互小样，不是连接到 Notion/Todoist 的成品。所有操作只改变当前页面内存。拖拽用桌面浏览器的原生 HTML Drag and Drop；备用按钮可键盘操作。手机触控、甘特缩放/resize、日期时钟进阶、真正多 Agent 并发、同步/提醒未验证。</p>
 <nav aria-label="视图"><button data-view="projects" class="active">项目四象限</button><button data-view="tasks">任务四象限</button><button data-view="timeline">安全甘特</button><button data-view="board">状态看板</button></nav>
 <section id="projects"><h2>纵轴：上＝重要／下＝不重要；横轴：左＝紧急／右＝不紧急</h2><div class="matrix"></div><div class="unknown"></div></section>
@@ -281,22 +281,66 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const by=(id,list=items)=>list.find(x=>x.id===id);
 const dateOnly=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
 const timed=s=>s&&!dateOnly(s);
-const dayms=86400000,asof=Date.parse(fixture.as_of);
-const lo=s=>s==null?null:Date.parse(dateOnly(s)?s+'T00:00:00+08:00':s);
+// 仅固定的合成工作时区契约；RFC3339 偏移表示时刻，不从它推断用户时区。
+const WORK_ZONE='Asia/Shanghai',WORK_OFFSET='+08:00',WORK_OFFSET_MS=8*3600000,dayms=86400000;
+const zoneSupported=z=>z===WORK_ZONE&&fixture.timezone===WORK_ZONE;
+function parseInstant(s){
+ if(typeof s!=='string')return NaN;
+ const m=/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.exec(s);if(!m)return NaN;
+ const offset=m[4],hh=offset==='Z'?0:Number(offset.slice(1,3)),mm=offset==='Z'?0:Number(offset.slice(4,6));
+ if(hh>14||mm>=60||(hh===14&&mm!==0))return NaN;
+ const offsetMs=(offset[0]==='-'?-1:1)*(hh*60+mm)*60000,ms=Date.parse(s);
+ if(!Number.isFinite(ms))return NaN;
+ const sourceLocal=new Date(ms+offsetMs).toISOString(),expect=m[1]+':'+(m[2]||'00')+(m[3]||'.0').padEnd(4,'0');
+ return sourceLocal.slice(0,23)===expect?ms:NaN
+}
+const local=ms=>new Date(ms+WORK_OFFSET_MS).toISOString();
+function parseWorkStart(s){
+ if(typeof s!=='string'||!zoneSupported(fixture.timezone))return NaN;
+ const plain=dateOnly(s);
+ if(plain?!/^\d{4}-\d{2}-\d{2}$/.test(s):!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s))return NaN;
+ const ms=parseInstant((plain?s+'T00:00:00':s)+WORK_OFFSET);
+ return Number.isFinite(ms)&&local(ms).slice(0,s.length)===s?ms:NaN
+}
+const lo=s=>s==null?null:dateOnly(s)?parseWorkStart(s):parseInstant(s);
 const hi=s=>dateOnly(s)?lo(s)+dayms-1:lo(s);
-const local=ms=>new Date(ms+8*3600000).toISOString();
-const fmt=(ms,date=false)=>local(ms).slice(0,date?10:19)+(date?'':'+08:00');
-const shift=(s,d)=>s==null?null:d===0?s:fmt(lo(s)+d,dateOnly(s));
+const asof=parseInstant(fixture.as_of);
+const fmt=(ms,date=false)=>local(ms).slice(0,date?10:19)+(date?'':WORK_OFFSET);
+function shift(s,d){
+ if(s==null||d===0)return s;
+ const ms=lo(s)+d;if(dateOnly(s))return fmt(ms,true);
+ const offset=s.match(/(Z|[+-]\d{2}:\d{2})$/)[0],hh=offset==='Z'?0:Number(offset.slice(1,3)),mm=offset==='Z'?0:Number(offset.slice(4,6)),offsetMs=(offset[0]==='-'?-1:1)*(hh*60+mm)*60000;
+ const iso=new Date(ms+offsetMs).toISOString();
+ // 保留存储时刻原偏移表示（包含 Z）；工作区输入仍按 +08 解析。
+ const fraction=iso.slice(19,23),precision=fraction!=='.000'||s.includes('.')?23:19;
+ return iso.slice(0,precision)+offset
+}
 const deadline=x=>hi(x.hard_deadline);
-const objective=x=>deadline(x)==null?'unknown':deadline(x)-asof<=fixture.trial_urgency_threshold_hours*3600000?'urgent':'not_urgent';
+const objective=x=>!Number.isFinite(deadline(x))||!Number.isFinite(asof)?'unknown':deadline(x)-asof<=fixture.trial_urgency_threshold_hours*3600000?'urgent':'not_urgent';
 const effective=x=>x.override_lock&&['urgent','not_urgent'].includes(x.effective_urgency)?x.effective_urgency:objective(x);
 const name=x=>({high:'重要',low:'不重要',urgent:'紧急',not_urgent:'不紧急',unknown:'未评估'}[x]||'未评估');
 const kind=x=>({project:'项目',subproject:'子项目',task:'任务',subtask:'子任务'}[x]);
-const red=x=>deadline(x)!=null&&x.status!=='completed'&&deadline(x)-asof<=2*3600000;
+const red=x=>Number.isFinite(deadline(x))&&Number.isFinite(asof)&&x.status!=='completed'&&deadline(x)-asof<=2*3600000;
 const project=x=>x.kind==='project'||x.kind==='subproject';
 const pair=x=>[x.importance||'unknown',effective(x)];
 const brief=x=>x.id+' · '+x.title;
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// 规范化完整 JSON 树，不白名单业务字段：对象键序无关，普通数组顺序有意义。
+// 显式 null、false、空串与缺字段不同；非 JSON 值拒绝，而非误删。
+function canonicalTree(v){
+ if(v===null||typeof v==='string'||typeof v==='boolean'||Number.isFinite(v))return ['scalar',v];
+ if(Array.isArray(v)){if(Object.keys(v).length!==v.length||Array.from({length:v.length},(_,i)=>i).some(i=>!Object.hasOwn(v,i)))throw Error('稀疏或非 JSON 数组');return ['array',v.map(canonicalTree)]}
+ if(v&&typeof v==='object'&&(Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null))return ['object',Object.keys(v).sort().map(k=>[k,canonicalTree(v[k])])];
+ throw Error('非 JSON 值，拒绝签名')
+}
+function orderedRows(list){
+ if(!Array.isArray(list)||list.some(x=>!x||typeof x.id!=='string'||!x.id)||new Set(list.map(x=>x.id)).size!==list.length)throw Error('对象ID缺失/重复');
+ return [...list].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
+}
+function baselineSignature(list){return JSON.stringify(canonicalTree(orderedRows(list)))}
+function proposalSignature(p){if(!p||typeof p!=='object'||!Array.isArray(p.next))throw Error('非法计划预览');return JSON.stringify(canonicalTree({...p,next:orderedRows(p.next)}))}
+function validTimes(list){return Number.isFinite(asof)&&list.every(x=>['plan_start','plan_end','hard_deadline'].every(k=>x[k]==null||Number.isFinite(lo(x[k]))))}
+
 function event(s){$('log').textContent=s+' ｜修订 '+rev}
 function classification(x,i,u){
  if(!x||x.status==='completed'||!['high','low'].includes(i)||!['urgent','not_urgent'].includes(u))return x;
@@ -311,7 +355,7 @@ function lock(id,on){const x=by(id);const y=lockChange(x,on);if(x&&!same(x,y)){i
 const quadrants=[['high','urgent','① 重要 · 紧急'],['high','not_urgent','② 重要 · 不紧急'],['low','urgent','③ 不重要 · 紧急'],['low','not_urgent','④ 不重要 · 不紧急']];
 function setDrag(e,type,id,grabDays=0){drag={type,id,grabDays};e.dataTransfer.setData('text/plain',type+':'+id+':'+grabDays);e.dataTransfer.effectAllowed='move'}
 function getDrag(e,type){const v=e.dataTransfer.getData('text/plain').split(':');return v[0]===type?v[1]:drag?.type===type?drag.id:null}
-document.addEventListener('dragend',()=>{drag=null;document.querySelectorAll('.dragover').forEach(el=>el.classList.remove('dragover'))});
+document.addEventListener('dragend',()=>{if(drag?.type==='time')event('未落在本行有效日期，未预览、未写入');drag=null;document.querySelectorAll('.dragover').forEach(el=>el.classList.remove('dragover'))});
 function dropzone(el,type,fn){el.addEventListener('dragover',e=>{if(drag?.type===type){e.preventDefault();e.dataTransfer.dropEffect='move';el.classList.add('dragover')}});el.addEventListener('dragleave',()=>el.classList.remove('dragover'));el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('dragover');const id=getDrag(e,type);drag=null;if(id)fn(id,e)})}
 function card(x){
  const el=document.createElement('article');el.className='card';el.dataset.id=x.id;el.draggable=x.status!=='completed';el.addEventListener('dragstart',e=>setDrag(e,'quad',x.id));
@@ -358,13 +402,15 @@ function findings(list){
 function descend(id,list=items){
  let result=[],queue=[id],seen=new Set([id]);while(queue.length){const parent=queue.shift();for(const x of list.filter(x=>x.parent_id===parent)){if(seen.has(x.id))continue;seen.add(x.id);result.push(x);queue.push(x.id)}}return result
 }
-function compute(id,newStart,scope='single',list=items){
+function compute(id,newStart,scope='single',list=items,zone=fixture.timezone){
+ if(!zoneSupported(zone))return null;
+ let signature;try{signature=baselineSignature(list);list=orderedRows(list)}catch(e){return null}
+ if(!validTimes(list))return null;
  const x=by(id,list);if(!x||!x.plan_start||x.status==='completed'||!['single','cascade'].includes(scope)||typeof newStart!=='string')return null;
- const plain=dateOnly(x.plan_start);
- if(plain?!/^\d{4}-\d{2}-\d{2}$/.test(newStart):!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(newStart))return null;
- const n=plain?newStart:newStart+'+08:00',startMs=lo(n),delta=startMs-lo(x.plan_start);
- if(!Number.isFinite(delta)||local(startMs).slice(0,newStart.length)!==newStart)return null;
- const basis={baselineSignature:JSON.stringify(list),id,newStart,scope};
+ if(dateOnly(x.plan_start)!==dateOnly(newStart))return null;
+ const startMs=parseWorkStart(newStart),delta=startMs-lo(x.plan_start);
+ if(!Number.isFinite(delta))return null;
+ const basis={baselineSignature:signature,id,newStart,scope,timezone:zone};
  const next=copy(list),children=descend(id,list),targets=[x,...(scope==='cascade'?children:[])],changed=[],details=[];
  if(scope==='single')for(const t of children)details.push(t.id+' · '+(t.status==='completed'?'已完成':!t.plan_start?'未排期':'子项')+'，本次只动选中项，不动');
  for(const t of targets){
@@ -388,9 +434,10 @@ function compute(id,newStart,scope='single',list=items){
 }
 function commitPlan(list,p,acknowledged=false){
  // 合成内存写边界：重新计算、完整基线签名、精确核对提案；不宣称远端CAS。
- if(!Array.isArray(list)||!p||typeof p!=='object'||p.baselineSignature!==JSON.stringify(list)||!Array.isArray(p.changed)||!p.changed.length)throw Error('非法、空或过期计划预览，未写入');
- const fresh=compute(p.id,p.newStart,p.scope,list);
- if(!fresh||!same(fresh,p)||fresh.blocked||!fresh.changed.length)throw Error('计划预览不符或被阻断，未写入');
+ if(!Array.isArray(list)||!p||typeof p!=='object'||!zoneSupported(p.timezone)||!Array.isArray(p.changed)||!p.changed.length)throw Error('非法、空或过期计划预览，未写入');
+ if(p.baselineSignature!==baselineSignature(list))throw Error('基线已变更，未写入');
+ const fresh=compute(p.id,p.newStart,p.scope,list,p.timezone);
+ if(!fresh||proposalSignature(fresh)!==proposalSignature(p)||fresh.blocked||!fresh.changed.length)throw Error('计划预览不符或被阻断，未写入');
  if(fresh.ackRequired&&acknowledged!==true)throw Error('缺少明确人工确认，未写入');
  const next=copy(list);
  for(const id of fresh.changed){const x=by(id,next),y=by(id,fresh.next);if(!x||!y)throw Error('计划对象缺失，未写入');for(const k of ['plan_start','plan_end'])if(Object.hasOwn(y,k))x[k]=y[k]}
@@ -425,9 +472,32 @@ $('apply').onclick=()=>{
  rev++;event('已确认，仅写入计划：'+proposal.changed.join(', '));current=null;proposal=null;$('modal').close();render()
 };
 const dates=Array.from({length:27},(_,i)=>'2027-01-'+String(i+4).padStart(2,'0'));
-function day(s){return s?fmt(lo(s),true):''}
-// 固定日网格坐标与 CSS 的 185px 名称列、34px 日列一致；落在条本身也由行委托。
-function columnAt(row,clientX){const offset=clientX-row.getBoundingClientRect().left-185,idx=Math.floor(offset/34);return idx>=0&&idx<dates.length?idx:-1}
+function day(s){return s&&Number.isFinite(lo(s))?fmt(lo(s),true):''}
+// 按实时渲染日期单元的 client rect [left,right) 识别，避免与 CSS 宽度耦合。
+// 不能依赖 event.target（条会遮住日期单元）。重叠/找不到日期均拒绝。
+function columnAt(row,clientX){
+ if(!Number.isFinite(clientX))return -1;
+ const matches=Array.from(row.querySelectorAll('.day[data-date]')).filter(cell=>{const rect=cell.getBoundingClientRect();return rect.right>rect.left&&clientX>=rect.left&&clientX<rect.right});
+ if(matches.length!==1)return -1;
+ return dates.indexOf(matches[0].dataset.date)
+}
+function validTimeDrop(row,rowId,clientX,active=drag){
+ return active?.type==='time'&&active.id===rowId&&Number.isSafeInteger(active.grabDays)&&columnAt(row,clientX)>=0
+}
+function bindTimeRow(row,id){
+ row.addEventListener('dragover',e=>{
+  const valid=validTimeDrop(row,id,e.clientX);row.classList.toggle('dragover',valid);if(!valid)return;
+  e.preventDefault();e.dataTransfer.dropEffect='move'
+ });
+ row.addEventListener('dragleave',()=>row.classList.remove('dragover'));
+ row.addEventListener('drop',e=>{
+  row.classList.remove('dragover');
+  if(!validTimeDrop(row,id,e.clientX)){if(drag?.type==='time'){event('落点无效：只能拖入本行实际日期，未写入');drag=null}return}
+  e.preventDefault();const i=columnAt(row,e.clientX),offset=drag.grabDays,payload=e.dataTransfer.getData('text/plain');
+  if(payload!=='time:'+id+':'+offset){event('拖动对象不匹配，未写入');drag=null;return}
+  drag=null;preview(id,anchoredStart(dates[i],offset))
+ })
+}
 function grabbedOffset(startDate,grabDate){return Math.round((lo(grabDate)-lo(startDate))/dayms)}
 function anchoredStart(dropDate,grabDays){return fmt(lo(dropDate)-grabDays*dayms,true)}
 function depth(x){let n=0,seen=new Set([x.id]);while(x.parent_id&&(x=by(x.parent_id))&&!seen.has(x.id)){n++;seen.add(x.id)}return n}
@@ -436,11 +506,11 @@ function drawTimeline(){
  for(const x of items.filter(x=>x.plan_start)){
   const row=document.createElement('div');row.className='row';row.innerHTML='<span class="name" style="padding-left:'+depth(x)*13+'px">'+esc(brief(x))+'</span>';
   dates.forEach((d,i)=>{const cell=document.createElement('div');cell.className='day'+(day(x.hard_deadline)===d?' endday':'');cell.style.gridColumn=i+2;cell.dataset.date=d;cell.setAttribute('aria-label',x.id+' 日期 '+d);row.append(cell)});
-  dropzone(row,'time',(id,e)=>{if(id!==x.id)return;const i=columnAt(row,e.clientX),offset=Number(e.dataTransfer.getData('text/plain').split(':')[2]||0);if(i>=0&&Number.isSafeInteger(offset))preview(id,anchoredStart(dates[i],offset))});
+  bindTimeRow(row,x.id);
   const a=dates.indexOf(day(x.plan_start)),b=dates.indexOf(day(x.plan_end||x.plan_start));
   const first=dates[0],last=dates[dates.length-1],startDay=day(x.plan_start),endDay=day(x.plan_end||x.plan_start);
   if(startDay<=last&&endDay>=first){
-   const bar=document.createElement('button');bar.type='button';bar.draggable=x.status!=='completed';bar.className='bar'+(x.status==='completed'?' completed':'');bar.style.gridColumn=((a<0?0:a)+2)+' / '+((b<0?dates.length-1:b)+3);bar.dataset.id=x.id;bar.textContent=x.id+' '+(timed(x.plan_start)?local(lo(x.plan_start)).slice(11,16):'')+(x.status==='completed'?' ✓':'');bar.title=x.plan_start+' 至 '+x.plan_end;bar.setAttribute('aria-label','预览 '+x.id+' 排期');if(x.status!=='completed'){bar.addEventListener('dragstart',e=>{const i=columnAt(row,e.clientX);setDrag(e,'time',x.id,i>=0?grabbedOffset(startDay,dates[i]):0)});bar.onclick=()=>preview(x.id)}else bar.disabled=true;row.append(bar)
+   const bar=document.createElement('button');bar.type='button';bar.draggable=x.status!=='completed';bar.className='bar'+(x.status==='completed'?' completed':'');bar.style.gridColumn=((a<0?0:a)+2)+' / '+((b<0?dates.length-1:b)+3);bar.dataset.id=x.id;bar.textContent=x.id+' '+(timed(x.plan_start)?local(lo(x.plan_start)).slice(11,16):'')+(x.status==='completed'?' ✓':'');bar.title=x.plan_start+' 至 '+x.plan_end;bar.setAttribute('aria-label','预览 '+x.id+' 排期');if(x.status!=='completed'){bar.addEventListener('dragstart',e=>{const i=columnAt(row,e.clientX);if(i<0){e.preventDefault();event('未命中本行日期，未开始拖动');return}setDrag(e,'time',x.id,grabbedOffset(startDay,dates[i]))});bar.onclick=()=>preview(x.id)}else bar.disabled=true;row.append(bar)
   }else{
    const outside=document.createElement('button');outside.style.gridColumn='2 / 6';outside.textContent='超出视窗 · '+x.id;outside.disabled=x.status==='completed';outside.onclick=()=>preview(x.id);row.append(outside)
   }area.append(row)
@@ -496,6 +566,29 @@ function logicalSelftest(){
  assert('W3 写入函数拒绝篡改预览、空预览及无效参数',rejects(()=>commitPlan(f,tampered))&&rejects(()=>commitPlan(f,compute('B','2027-01-05T13:00','single',f)))&&rejects(()=>commitPlan(f,null))&&compute('B','2027-02-31T13:00','single',f)===null);
  const badFlag=copy(bad);badFlag.blocked=false;
  assert('W3 写入函数拒绝伪造解除阻断标志',rejects(()=>commitPlan(f,badFlag,true)));
+ // Gemini v8：真实日单元坐标、固定工作时区、规范化语义签名。
+ const hitRow={querySelectorAll(){return [
+  {dataset:{date:'2027-01-06'},getBoundingClientRect(){return {left:11.5,right:39.25}}},
+  {dataset:{date:'2027-01-07'},getBoundingClientRect(){return {left:39.25,right:92.5}}}
+ ]}};
+ const activeDrag={type:'time',id:'B',grabDays:0};
+ assert('W3 非等宽/偏移日列真实 rect 命中且边缘唯一 ([left,right))',columnAt(hitRow,11.5)===dates.indexOf('2027-01-06')&&columnAt(hitRow,39.25)===dates.indexOf('2027-01-07')&&columnAt(hitRow,92.5)===-1);
+ assert('W3 跨行、无有效日期或重叠日期拒绝',validTimeDrop(hitRow,'B',40,activeDrag)&&!validTimeDrop(hitRow,'C',40,activeDrag)&&!validTimeDrop(hitRow,'B',5,activeDrag)&&columnAt({querySelectorAll:()=>[...hitRow.querySelectorAll(),hitRow.querySelectorAll()[1]]},40)===-1);
+ const utc=copy(f);by('B',utc).plan_start='2027-01-05T05:00:00Z';by('B',utc).plan_end='2027-01-05T07:00:00Z';by('B',utc).hard_deadline='2027-01-06T04:00:00Z';
+ const utcGood=compute('B','2027-01-05T14:00','single',utc),utcMoved=by('B',commitPlan(utc,utcGood));
+ assert('W3 UTC Z 来源按工作区13:00展示，改14:00保存06:00Z且保持截止',local(lo(by('B',utc).plan_start)).slice(11,16)==='13:00'&&utcGood&&!utcGood.blocked&&utcMoved.plan_start==='2027-01-05T06:00:00Z'&&utcMoved.plan_end==='2027-01-05T08:00:00Z'&&utcMoved.hard_deadline===by('B',utc).hard_deadline);
+ const offsetSource=copy(f);by('B',offsetSource).plan_start='2027-01-04T21:00:00-08:00';by('B',offsetSource).plan_end='2027-01-04T23:00:00-08:00';
+ const offsetGood=compute('B','2027-01-05T14:00','single',offsetSource),offsetMoved=by('B',commitPlan(offsetSource,offsetGood));
+ assert('W3 原时间戳 -08 表示同一时刻，不等于用户工作时区',local(lo(by('B',offsetSource).plan_start)).slice(11,16)==='13:00'&&offsetMoved.plan_start==='2027-01-04T22:00:00-08:00'&&lo(offsetMoved.plan_start)===lo('2027-01-05T06:00:00Z'));
+ const invalidDate=copy(f);by('C',invalidDate).hard_deadline='2027-02-31T18:00:00+08:00';
+ assert('W3 其它 IANA zone、输入带offset、非法日期、无明示偏移源时刻均拒绝',compute('B','2027-01-05T14:00','single',f,'America/Los_Angeles')===null&&compute('B','2027-01-05T14:00Z','single',f)===null&&compute('B','2027-02-31T13:00','single',f)===null&&compute('B','2027-01-05T14:00','single',invalidDate)===null&&!Number.isFinite(lo('2027-01-05T13:00')));
+ const reorder=v=>Array.isArray(v)?v.map(reorder):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).reverse().map(k=>[k,reorder(v[k])])):v;
+ const reordered=f.map(reorder).reverse(),reorderedProposal=reorder(good);reorderedProposal.next.reverse();
+ const reOrderedCommit=commitPlan(reordered,reorderedProposal);
+ assert('W3 基线与新算提案对对象键序和根记录顺序不敏感',baselineSignature(f)===baselineSignature(reordered)&&proposalSignature(good)===proposalSignature(reorderedProposal)&&by('B',reOrderedCommit).plan_start==='2027-01-05T14:00:00+08:00'&&same(reOrderedCommit.map(x=>x.id),reordered.map(x=>x.id)));
+ const changedHistory=copy(f);by('E',changedHistory).history[0].status='active';const changedParent=copy(f);by('B',changedParent).parent_id='P2';const removedNull=copy(f);delete by('P1S',removedNull).hard_deadline;const extra=copy(f);by('C',extra).unexpected_business_field='changed';
+ const depsA=copy(f);by('C',depsA).dependencies=['B','D'];const depsB=copy(depsA);by('C',depsB).dependencies.reverse();
+ assert('W3 规范签名仍保护历史、父ID、缺字段与null差别、新业务键及普通数组顺序',rejects(()=>commitPlan(changedHistory,good))&&rejects(()=>commitPlan(changedParent,good))&&rejects(()=>commitPlan(removedNull,good))&&rejects(()=>commitPlan(extra,good))&&baselineSignature(depsA)!==baselineSignature(depsB)&&compute('B','2027-01-05T14:00','single',[...f,copy(by('B',f))])===null);
  assert('W3 预览不写夹具、所有硬截止恒等',JSON.stringify(f)===original&&cascade.next.every(x=>x.hard_deadline===by(x.id,f).hard_deadline)&&good.next.every(x=>x.hard_deadline===by(x.id,f).hard_deadline));
  const board=statusChange(f,'B','completed');
  assert('W4 合成看板仅状态变且 ID 和数量不变',board.length===f.length&&same(by('B',board),{...b,status:'completed'})&&f.filter(x=>x.id!=='B').every(x=>same(x,by(x.id,board))));
