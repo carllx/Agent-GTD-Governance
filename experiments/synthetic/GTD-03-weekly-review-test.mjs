@@ -51,3 +51,33 @@ export function run(fixture){
   out.push({id:"WR15",what:"同名不同ID及本期/历史发生期独立",actual,expected,pass:JSON.stringify(actual)===JSON.stringify(expected)&&x("E").status!=="completed"});
   return out;
 }
+
+// Gemini v10 附加场景：日期级仅比较民用日期，不当作精确流逝小时。
+// 本函数限固定合成参考时区的日期比较；未实现任意时区或真实回顾持久化。
+function civilDayDiff(earlier,later){
+ const a=Date.parse(earlier+"T00:00:00Z"),b=Date.parse(later+"T00:00:00Z");
+ return (b-a)/86400000
+}
+export function runV10(fixture){
+ const asof=fixture.as_of,day=asof.slice(0,10),orig=id=>fixture.items.find(x=>x.id===id);
+ const p3={...orig("P3"),hard_deadline:null,effective_urgency:"not_urgent"};
+ const d={...orig("D"),last_progressed_at:"2026-12-15"};
+ const base={as_of:asof,coverageComplete:true,lifecycle:"active",currentActions:[]};
+ const m1=review({...base,project_id:p3.id,currentActions:[{id:d.id,kind:"next",clarified:false},{id:"D2",kind:"next",clarified:true,predecessorsConfirmed:false}]});
+ const dReady=review({...base,project_id:p3.id,currentActions:[{id:d.id,kind:"next",clarified:true,predecessorsConfirmed:true},{id:"D2",kind:"next",clarified:true,predecessorsConfirmed:false}]});
+ const w1={id:"W1",status:"waiting_for",asked_at:"2026-12-22",hard_deadline:"2027-01-12"};
+ const wait=review({...base,currentActions:[{id:w1.id,kind:"waiting",waitingConfirmed:true}]});
+ const p5={...orig("P5"),override_lock:true,effective_urgency:"not_urgent"};
+ const remainingHours=(Date.parse(p5.hard_deadline)-Date.parse(asof))/3600000;
+ // 仅演示确认过的实际周期内不重复；不声称已有持久化去重或设备观察。
+ // 回顾提示独立于硬风险层：周期未知不自动推送回顾，但真实硬风险仍独立展示。
+ const shouldSurface=(cycle,seen,materialChange)=>Boolean(cycle)&&(cycle!==seen||materialChange===true);
+ const results=[
+  {id:"GM01",what:"M1距最后已记录推进的民用日期差，不等于证实持续停滞",expected:{daysSinceRecorded:21,path:"CURRENT_ACTION_UNVERIFIED",planStart:null,importance:"high",urgency:"not_urgent"},actual:{daysSinceRecorded:civilDayDiff(d.last_progressed_at,day),path:m1.path,planStart:d.plan_start,importance:p3.importance,urgency:p3.effective_urgency}},
+  {id:"GM02",what:"D未排期却明确可执行；不能将0排期当0下一行动",expected:{path:"HAS_CONFIRMED_NEXT_ACTION",nextIds:["D"],planStart:null},actual:{path:dReady.path,nextIds:dReady.nextIds,planStart:d.plan_start}},
+  {id:"GM03",what:"M2等候与日期级截止只是民用日期差，无约定回访则未知",expected:{daysSinceAsked:14,daysToDueDate:7,followup:"WAITING_FOLLOWUP_UNKNOWN",action:"DO_NOT_CREATE_DUPLICATE"},actual:{daysSinceAsked:civilDayDiff(w1.asked_at,day),daysToDueDate:civilDayDiff(day,w1.hard_deadline),followup:wait.followup,action:wait.action}},
+  {id:"GM04",what:"P5客观2h风险与人工不急锁并存",expected:{remainingHours:2,lock:true,effective:"not_urgent"},actual:{remainingHours,lock:p5.override_lock,effective:p5.effective_urgency}},
+  {id:"GM05",what:"同一已确认回顾周期不重复提示；实质新风险例外；未知周期不自动推送",expected:{first:true,repeat:false,newRisk:true,unknownCycle:false},actual:{first:shouldSurface("review-01",null,false),repeat:shouldSurface("review-01","review-01",false),newRisk:shouldSurface("review-01","review-01",true),unknownCycle:shouldSurface(null,null,false)}}
+ ];
+ return results.map(x=>({...x,pass:JSON.stringify(x.actual)===JSON.stringify(x.expected)}))
+}
