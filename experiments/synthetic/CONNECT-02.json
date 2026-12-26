@@ -1,0 +1,22 @@
+{
+  "case_id": "CONNECT-02",
+  "synthetic": true,
+  "version": 1,
+  "challenge": "cobalt-tern-261226-relay02",
+  "scope": "transport verification only",
+  "expected": {
+    "gemini_scheduled_read": "unverified",
+    "gemini_scheduled_write": "unverified",
+    "dot_pr_event_wake": "unverified",
+    "gemini_scheduled_ack": "unverified",
+    "real_data_writes": 0
+  },
+  "negative_cases": [
+    "own receipt",
+    "duplicate handoff",
+    "stale revision",
+    "wrong owner",
+    "missing ready marker"
+  ],
+  "merge": "not authorized"
+}
