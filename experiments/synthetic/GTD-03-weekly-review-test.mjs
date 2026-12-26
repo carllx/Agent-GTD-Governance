@@ -72,8 +72,11 @@ export function runV10(fixture){
  // 仅演示确认过的实际周期内不重复；不声称已有持久化去重或设备观察。
  // 回顾提示独立于硬风险层：周期未知不自动推送回顾，但真实硬风险仍独立展示。
  const key=(cycle,item,signal,evidenceVersion)=>cycle?JSON.stringify([cycle,item,signal,evidenceVersion]):null;
- const shouldSurface=(cycle,item,signal,evidenceVersion,seen,materialChange=false)=>Boolean(cycle)&&(materialChange===true||!seen.has(key(cycle,item,signal,evidenceVersion)));
+ // 周期提示仅在身份与实质证据版本明确时去重；粘性布尔标记不能绕过同键已见记录。
+ const shouldSurface=(cycle,item,signal,evidenceVersion,seen)=>[cycle,item,signal,evidenceVersion].every(x=>typeof x==="string"&&x.trim().length>0)&&!seen.has(key(cycle,item,signal,evidenceVersion));
  const results=[
+  {id:"GM07",what:"实质新版本已见过，粘性materialChange=true不得反复提示",expected:{first:true,repeated:false},actual:{first:shouldSurface("review-01","W1","waiting","v2",new Set([key("review-01","W1","waiting","v1")]),true),repeated:shouldSurface("review-01","W1","waiting","v2",new Set([key("review-01","W1","waiting","v2")]),true)}},
+  {id:"GM08",what:"周期、来源事项、提示类型或实质证据版本缺失，不自动发周期提示",expected:{noVersion:false,blankVersion:false,noItem:false,noSignal:false,noCycle:false},actual:{noVersion:shouldSurface("review-01","W1","waiting",null,new Set()),blankVersion:shouldSurface("review-01","W1","waiting"," ",new Set()),noItem:shouldSurface("review-01",null,"waiting","v2",new Set()),noSignal:shouldSurface("review-01","W1",null,"v2",new Set()),noCycle:shouldSurface(null,"W1","waiting","v2",new Set())}},
   {id:"GM01",what:"M1距最后已记录推进的民用日期差，不等于证实持续停滞",expected:{daysSinceRecorded:21,path:"CURRENT_ACTION_UNVERIFIED",planStart:null,importance:"high",urgency:"not_urgent"},actual:{daysSinceRecorded:civilDayDiff(d.last_progressed_at,day),path:m1.path,planStart:d.plan_start,importance:p3.importance,urgency:p3.effective_urgency}},
   {id:"GM02",what:"D未排期却明确可执行；不能将0排期当0下一行动",expected:{path:"HAS_CONFIRMED_NEXT_ACTION",nextIds:["D"],planStart:null},actual:{path:dReady.path,nextIds:dReady.nextIds,planStart:d.plan_start}},
   {id:"GM03",what:"M2等候与日期级截止只是民用日期差，无约定回访则未知",expected:{daysSinceAsked:14,daysToDueDate:7,followup:"WAITING_FOLLOWUP_UNKNOWN",action:"DO_NOT_CREATE_DUPLICATE"},actual:{daysSinceAsked:civilDayDiff(w1.asked_at,day),daysToDueDate:civilDayDiff(day,w1.hard_deadline),followup:wait.followup,action:wait.action}},
