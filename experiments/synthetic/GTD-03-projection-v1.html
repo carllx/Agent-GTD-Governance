@@ -13,12 +13,12 @@
 <nav aria-label="视图"><button data-view="projects" class="active">项目四象限</button><button data-view="tasks">任务四象限</button><button data-view="timeline">安全甘特</button><button data-view="board">状态看板</button></nav>
 <section id="projects"><h2>纵轴：上＝重要／下＝不重要；横轴：左＝紧急／右＝不紧急</h2><div class="matrix"></div><div class="unknown"></div></section>
 <section id="tasks" hidden><h2>纵轴：上＝重要／下＝不重要；横轴：左＝紧急／右＝不紧急</h2><div class="matrix"></div><div class="unknown"></div></section>
-<section id="timeline" hidden><p>把计划条拖至 Jan 4–30 日列，或点条输入新起点。默认只移本项；可明确选择递归平移。预览列出已完成项、不排期项和跨项目后续依赖。硬截止从不修改。日期网格为日尺度，精确时刻与时长以预览为准；未排期项另列，日级条只移动整日。</p><div class="timeline" id="rows"></div><p id="unscheduled"></p><h3>当前冲突 / 不确定（基线）</h3><ul id="baseline"></ul></section>
+<section id="timeline" hidden><p>把计划条拖至 Jan 4–30 日列，或点条输入新起点。拖动按抓取日与起点的日差保持偏移；同一行落点有效。默认只移本项；可明确选择递归平移。预览列出已完成项、不排期项和跨项目后续依赖。硬截止从不修改。日期网格为日尺度，精确时刻与时长以预览为准；未排期项另列，日级条只移动整日。</p><div class="timeline" id="rows"></div><p id="unscheduled"></p><h3>当前冲突 / 不确定（基线）</h3><ul id="baseline"></ul></section>
 <section id="board" hidden><div class="board" id="boardCols"></div></section>
 <div class="log" id="log" role="status" aria-live="polite">已载入固定夹具。</div>
 <details class="audit"><summary>读取当前同源记录及最近操作（合成）</summary><pre id="snapshot"></pre></details>
 <details class="audit" id="testReport" hidden><summary>逻辑自检结果（不是浏览器验收）</summary><pre id="testOutput"></pre></details>
-<dialog id="modal" aria-labelledby="modalTitle"><h2 id="modalTitle">写入前预览</h2><label>新起点 <input id="newstart"></label><label id="scopeWrap" class="scope">作用域 <select id="scope"><option value="single">只移动本项（默认）</option><option value="cascade">递归平移已排期未完成后代</option></select></label><p>硬截止不会改变。日期级末日无法推定具体时刻时，显示不确定。</p><h3>受影响对象</h3><ul id="changes"></ul><h3>冲突与不确定</h3><ul id="issues"></ul><label id="ackWrap" hidden><input type="checkbox" id="ack">我已核对并接受本次新出现的日期粒度不确定；这不是 Agent 自动确认。</label><div class="buttons"><button id="cancel">取消（不写入）</button><button id="apply">确认计划变更</button></div></dialog>
+<dialog id="modal" aria-labelledby="modalTitle"><h2 id="modalTitle">写入前预览</h2><label>新起点 <input id="newstart"></label><label id="scopeWrap" class="scope">作用域 <select id="scope"><option value="single">只移动本项（默认）</option><option value="cascade">递归平移已排期未完成后代</option></select></label><p>硬截止不会改变。日期级末日无法推定具体时刻时，显示不确定。</p><h3>受影响对象</h3><ul id="changes"></ul><h3>冲突与不确定</h3><ul id="issues"></ul><label id="ackWrap" hidden><input type="checkbox" id="ack">我已核对并接受本次新增／恶化的日期粒度或父计划范围偏差；这不是 Agent 自动确认。</label><div class="buttons"><button id="cancel">取消（不写入）</button><button id="apply">确认计划变更</button></div></dialog>
 </main>
 <script id="fixture" type="application/json">{
   "fixture_id": "GTD-03-5P-V1",
@@ -309,7 +309,7 @@ function lockChange(x,on){
 function classify(id,i,u){const x=by(id);const y=classification(x,i,u);if(x&&!same(x,y)){items[items.indexOf(x)]=y;rev++;event('分区：'+id+'，仅改 '+Object.keys(y).filter(k=>!same(x[k],y[k])).join(' / '))}else event('同值拖放未写入；需要同值锁定请用明确按钮');render()}
 function lock(id,on){const x=by(id);const y=lockChange(x,on);if(x&&!same(x,y)){items[items.indexOf(x)]=y;rev++;event(id+(on?' 明确锁定紧急性':' 解除锁定，恢复派生'))}else if(on&&x&&effective(x)==='unknown')event('未知紧急性不能同值锁定，请先明确分类');render()}
 const quadrants=[['high','urgent','① 重要 · 紧急'],['high','not_urgent','② 重要 · 不紧急'],['low','urgent','③ 不重要 · 紧急'],['low','not_urgent','④ 不重要 · 不紧急']];
-function setDrag(e,type,id){drag={type,id};e.dataTransfer.setData('text/plain',type+':'+id);e.dataTransfer.effectAllowed='move'}
+function setDrag(e,type,id,grabDays=0){drag={type,id,grabDays};e.dataTransfer.setData('text/plain',type+':'+id+':'+grabDays);e.dataTransfer.effectAllowed='move'}
 function getDrag(e,type){const v=e.dataTransfer.getData('text/plain').split(':');return v[0]===type?v[1]:drag?.type===type?drag.id:null}
 document.addEventListener('dragend',()=>{drag=null;document.querySelectorAll('.dragover').forEach(el=>el.classList.remove('dragover'))});
 function dropzone(el,type,fn){el.addEventListener('dragover',e=>{if(drag?.type===type){e.preventDefault();e.dataTransfer.dropEffect='move';el.classList.add('dragover')}});el.addEventListener('dragleave',()=>el.classList.remove('dragover'));el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('dragover');const id=getDrag(e,type);drag=null;if(id)fn(id,e)})}
@@ -328,10 +328,18 @@ function drawMatrix(v){
  unknown.innerHTML='<h3>未评估 / 信息不足（不默认低）</h3><div class="cards"></div>';list.filter(x=>!['high','low'].includes(x.importance)||effective(x)==='unknown').forEach(x=>unknown.querySelector('.cards').append(card(x)))
 }
 function findings(list){
- const out=[];const add=(key,severity,ids,text,excess=0,missing=false)=>out.push({key,severity,ids,text,excess,missing});
+ const out=[];const add=(key,severity,ids,text,excess=0,missing=false,metrics={})=>out.push({key,severity,ids,text,excess,missing,...metrics});
  for(const x of list){
   if(x.status==='completed')continue;
   const end=x.plan_end||x.plan_start,limit=deadline(x);
+  // 父计划只是范围，不是硬截止；新增或恶化的偏差要求明确人工确认。
+  const parent=x.parent_id?by(x.parent_id,list):null;
+  if(parent?.plan_start&&x.plan_start){
+   const pe=parent.plan_end||parent.plan_start,ce=x.plan_end||x.plan_start;
+   const early=Math.max(0,lo(parent.plan_start)-lo(x.plan_start));
+   const late=Math.max(0,hi(ce)-hi(pe));
+   if(early||late){const definite=hi(x.plan_start)<lo(parent.plan_start)||lo(ce)>hi(pe);add('parent:'+parent.id+':'+x.id,1,[parent.id,x.id],x.id+' 子计划'+(definite?'超出':'可能超出')+'父 '+parent.id+' 的计划范围（不等同硬截止；'+(definite?'确定偏差':'日级/时刻粒度不确定')+'）',Math.max(early,late),false,{early,late,definite})}
+  }
   if(end&&limit!=null){
    if(lo(end)>limit)add('deadline:'+x.id,2,[x.id],x.id+' 计划结束确定超硬截止 '+x.hard_deadline,lo(end)-limit);
    else if(hi(end)>limit)add('deadline:'+x.id,1,[x.id],x.id+' 日期级计划末日与精确截止同日，时刻不确定')
@@ -351,15 +359,19 @@ function descend(id,list=items){
  let result=[],queue=[id],seen=new Set([id]);while(queue.length){const parent=queue.shift();for(const x of list.filter(x=>x.parent_id===parent)){if(seen.has(x.id))continue;seen.add(x.id);result.push(x);queue.push(x.id)}}return result
 }
 function compute(id,newStart,scope='single',list=items){
- const x=by(id,list);if(!x||!x.plan_start||x.status==='completed')return null;
- const n=dateOnly(x.plan_start)?newStart:newStart+'+08:00';const delta=lo(n)-lo(x.plan_start);if(!Number.isFinite(delta))return null;
+ const x=by(id,list);if(!x||!x.plan_start||x.status==='completed'||!['single','cascade'].includes(scope)||typeof newStart!=='string')return null;
+ const plain=dateOnly(x.plan_start);
+ if(plain?!/^\d{4}-\d{2}-\d{2}$/.test(newStart):!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(newStart))return null;
+ const n=plain?newStart:newStart+'+08:00',startMs=lo(n),delta=startMs-lo(x.plan_start);
+ if(!Number.isFinite(delta)||local(startMs).slice(0,newStart.length)!==newStart)return null;
+ const basis={baselineSignature:JSON.stringify(list),id,newStart,scope};
  const next=copy(list),children=descend(id,list),targets=[x,...(scope==='cascade'?children:[])],changed=[],details=[];
  if(scope==='single')for(const t of children)details.push(t.id+' · '+(t.status==='completed'?'已完成':!t.plan_start?'未排期':'子项')+'，本次只动选中项，不动');
  for(const t of targets){
   const y=by(t.id,next);
   if(t.status==='completed'){details.push(t.id+' · 已完成，不动');continue}
   if(!t.plan_start){details.push(t.id+' · 未排期，不猜测、不动');continue}
-  if((dateOnly(t.plan_start)||dateOnly(t.plan_end))&&delta%dayms!==0){details.push(t.id+' · 日期级条无法接受小时移动，不动');return {next,details,issues:[{severity:2,text:t.id+' 粒度不匹配，不能整组安全移动',blocked:true}],changed,blocked:true,ackRequired:false}}
+  if((dateOnly(t.plan_start)||dateOnly(t.plan_end))&&delta%dayms!==0){details.push(t.id+' · 日期级条无法接受小时移动，不动');return {...basis,next,details,issues:[{severity:2,text:t.id+' 粒度不匹配，不能整组安全移动',blocked:true}],changed,blocked:true,ackRequired:false}}
   y.plan_start=shift(t.plan_start,delta);if(t.plan_end)y.plan_end=shift(t.plan_end,delta);
   if(!same(t,y)){changed.push(t.id);details.push(t.id+' · '+t.plan_start+' → '+y.plan_start+'；结束 '+(t.plan_end||'未知')+' → '+(y.plan_end||'未知'))}else details.push(t.id+' · 无变化')
  }
@@ -368,13 +380,21 @@ function compute(id,newStart,scope='single',list=items){
  const issues=after.filter(f=>f.ids.some(id=>cs.has(id))||f.severity===2).map(f=>{
   const prior=old.get(f.key),touched=f.ids.some(id=>cs.has(id)),missing=f.missing&&touched;
   const blocked=missing||(f.severity===2&&(!prior||prior.severity<2||f.excess>prior.excess));
-  const needsAck=f.severity===1&&!f.missing&&touched&&(!prior||prior.severity!==f.severity);
-  return {...f,blocked,needsAck,text:(blocked?(missing?'受影响的前置未排期/不存在，无法判断，阻断：':'新增/恶化，阻断：'):needsAck?'新不确定，需确认：':prior?'既有，不因本次恶化：':'新不确定，须检查：')+f.text}
+  const rangeWorsened=prior&&((f.early??0)>(prior.early??0)||(f.late??0)>(prior.late??0)||(f.definite&&!prior.definite));
+  const needsAck=f.severity===1&&!f.missing&&touched&&(!prior||prior.severity!==f.severity||f.excess>prior.excess||rangeWorsened);
+  return {...f,blocked,needsAck,text:(blocked?(missing?'受影响的前置未排期/不存在，无法判断，阻断：':'新增/恶化，阻断：'):needsAck?'新增/恶化的范围或粒度偏差，需确认：':prior?'既有，不因本次恶化：':'新不确定，须检查：')+f.text}
  });
- return {next,details,issues,changed,blocked:issues.some(f=>f.blocked),ackRequired:issues.some(f=>f.needsAck)}
+ return {...basis,next,details,issues,changed,blocked:issues.some(f=>f.blocked),ackRequired:issues.some(f=>f.needsAck)}
 }
-function commitPlan(list,p){
- const next=copy(list);for(const id of p.changed){const x=by(id,next),y=by(id,p.next);for(const k of ['plan_start','plan_end']){if(Object.hasOwn(y,k))x[k]=y[k]}}return next
+function commitPlan(list,p,acknowledged=false){
+ // 合成内存写边界：重新计算、完整基线签名、精确核对提案；不宣称远端CAS。
+ if(!Array.isArray(list)||!p||typeof p!=='object'||p.baselineSignature!==JSON.stringify(list)||!Array.isArray(p.changed)||!p.changed.length)throw Error('非法、空或过期计划预览，未写入');
+ const fresh=compute(p.id,p.newStart,p.scope,list);
+ if(!fresh||!same(fresh,p)||fresh.blocked||!fresh.changed.length)throw Error('计划预览不符或被阻断，未写入');
+ if(fresh.ackRequired&&acknowledged!==true)throw Error('缺少明确人工确认，未写入');
+ const next=copy(list);
+ for(const id of fresh.changed){const x=by(id,next),y=by(id,fresh.next);if(!x||!y)throw Error('计划对象缺失，未写入');for(const k of ['plan_start','plan_end'])if(Object.hasOwn(y,k))x[k]=y[k]}
+ return next
 }
 function changedSnapshot(resetAck=true){
  if(resetAck)$('ack').checked=false;
@@ -401,20 +421,26 @@ $('modal').addEventListener('cancel',()=>{proposal=null;current=null;event('取�
 $('apply').onclick=()=>{
  if(!current||current.rev!==rev){event('版本已变化，拒绝旧预览');$('modal').close();return}
  changedSnapshot(false);if(!proposal||proposal.blocked||!proposal.changed.length||(proposal.ackRequired&&!$('ack').checked))return;
- items=commitPlan(items,proposal);rev++;event('已确认，仅写入计划：'+proposal.changed.join(', '));current=null;proposal=null;$('modal').close();render()
+ try{items=commitPlan(items,proposal,$('ack').checked)}catch(e){event(e.message);return}
+ rev++;event('已确认，仅写入计划：'+proposal.changed.join(', '));current=null;proposal=null;$('modal').close();render()
 };
 const dates=Array.from({length:27},(_,i)=>'2027-01-'+String(i+4).padStart(2,'0'));
 function day(s){return s?fmt(lo(s),true):''}
+// 固定日网格坐标与 CSS 的 185px 名称列、34px 日列一致；落在条本身也由行委托。
+function columnAt(row,clientX){const offset=clientX-row.getBoundingClientRect().left-185,idx=Math.floor(offset/34);return idx>=0&&idx<dates.length?idx:-1}
+function grabbedOffset(startDate,grabDate){return Math.round((lo(grabDate)-lo(startDate))/dayms)}
+function anchoredStart(dropDate,grabDays){return fmt(lo(dropDate)-grabDays*dayms,true)}
 function depth(x){let n=0,seen=new Set([x.id]);while(x.parent_id&&(x=by(x.parent_id))&&!seen.has(x.id)){n++;seen.add(x.id)}return n}
 function drawTimeline(){
  const area=$('rows');area.replaceChildren();const head=document.createElement('div');head.className='row';head.innerHTML='<b class="name">对象 / 日期</b>'+dates.map((d,i)=>'<span class="day" style="grid-column:'+(i+2)+'">'+d.slice(8)+'</span>').join('');area.append(head);
  for(const x of items.filter(x=>x.plan_start)){
   const row=document.createElement('div');row.className='row';row.innerHTML='<span class="name" style="padding-left:'+depth(x)*13+'px">'+esc(brief(x))+'</span>';
-  dates.forEach((d,i)=>{const cell=document.createElement('div');cell.className='day'+(day(x.hard_deadline)===d?' endday':'');cell.style.gridColumn=i+2;cell.dataset.date=d;cell.setAttribute('aria-label',x.id+' 日期 '+d);dropzone(cell,'time',id=>{if(id===x.id)preview(id,d)});row.append(cell)});
+  dates.forEach((d,i)=>{const cell=document.createElement('div');cell.className='day'+(day(x.hard_deadline)===d?' endday':'');cell.style.gridColumn=i+2;cell.dataset.date=d;cell.setAttribute('aria-label',x.id+' 日期 '+d);row.append(cell)});
+  dropzone(row,'time',(id,e)=>{if(id!==x.id)return;const i=columnAt(row,e.clientX),offset=Number(e.dataTransfer.getData('text/plain').split(':')[2]||0);if(i>=0&&Number.isSafeInteger(offset))preview(id,anchoredStart(dates[i],offset))});
   const a=dates.indexOf(day(x.plan_start)),b=dates.indexOf(day(x.plan_end||x.plan_start));
   const first=dates[0],last=dates[dates.length-1],startDay=day(x.plan_start),endDay=day(x.plan_end||x.plan_start);
   if(startDay<=last&&endDay>=first){
-   const bar=document.createElement('button');bar.type='button';bar.draggable=x.status!=='completed';bar.className='bar'+(x.status==='completed'?' completed':'');bar.style.gridColumn=((a<0?0:a)+2)+' / '+((b<0?dates.length-1:b)+3);bar.dataset.id=x.id;bar.textContent=x.id+' '+(timed(x.plan_start)?local(lo(x.plan_start)).slice(11,16):'')+(x.status==='completed'?' ✓':'');bar.title=x.plan_start+' 至 '+x.plan_end;bar.setAttribute('aria-label','预览 '+x.id+' 排期');if(x.status!=='completed'){bar.addEventListener('dragstart',e=>setDrag(e,'time',x.id));bar.onclick=()=>preview(x.id)}else bar.disabled=true;row.append(bar)
+   const bar=document.createElement('button');bar.type='button';bar.draggable=x.status!=='completed';bar.className='bar'+(x.status==='completed'?' completed':'');bar.style.gridColumn=((a<0?0:a)+2)+' / '+((b<0?dates.length-1:b)+3);bar.dataset.id=x.id;bar.textContent=x.id+' '+(timed(x.plan_start)?local(lo(x.plan_start)).slice(11,16):'')+(x.status==='completed'?' ✓':'');bar.title=x.plan_start+' 至 '+x.plan_end;bar.setAttribute('aria-label','预览 '+x.id+' 排期');if(x.status!=='completed'){bar.addEventListener('dragstart',e=>{const i=columnAt(row,e.clientX);setDrag(e,'time',x.id,i>=0?grabbedOffset(startDay,dates[i]):0)});bar.onclick=()=>preview(x.id)}else bar.disabled=true;row.append(bar)
   }else{
    const outside=document.createElement('button');outside.style.gridColumn='2 / 6';outside.textContent='超出视窗 · '+x.id;outside.disabled=x.status==='completed';outside.onclick=()=>preview(x.id);row.append(outside)
   }area.append(row)
@@ -458,6 +484,18 @@ function logicalSelftest(){
  const custom=copy(f);by('P3',custom).hard_deadline='2027-01-30T12:00:00+08:00';
  const newPrecise=compute('P3','2027-01-22','single',custom);
  assert('W3 同日精确截止的新粒度不确定需显式确认',!newUncertainty.blocked&&!newPrecise.blocked&&newPrecise.ackRequired);
+ const outOfParent=compute('B','2027-01-04T13:00','single',f);
+ assert('W3 抓取日偏移：P1 抓1/6落1/9，起点为1/8',anchoredStart('2027-01-09',grabbedOffset('2027-01-05','2027-01-06'))==='2027-01-08');
+ assert('W3 B 1/4 越父 P1S 范围要求显式确认',!outOfParent.blocked&&outOfParent.ackRequired&&outOfParent.issues.some(t=>t.key==='parent:P1S:B'&&t.needsAck));
+ const rejects=fn=>{try{fn();return false}catch(e){return true}};
+ assert('W3 写入函数直接拒绝 blocked proposal',rejects(()=>commitPlan(f,bad)));
+ assert('W3 写入函数拒绝未确认的新父计划范围偏差',rejects(()=>commitPlan(f,outOfParent))&&by('B',commitPlan(f,outOfParent,true)).plan_start==='2027-01-04T13:00:00+08:00');
+ const stale=copy(f);by('D',stale).status='completed';
+ assert('W3 写入函数拒绝变更后的基线',rejects(()=>commitPlan(stale,good)));
+ const tampered=copy(good);by('B',tampered.next).plan_end='2027-01-10T20:00:00+08:00';
+ assert('W3 写入函数拒绝篡改预览、空预览及无效参数',rejects(()=>commitPlan(f,tampered))&&rejects(()=>commitPlan(f,compute('B','2027-01-05T13:00','single',f)))&&rejects(()=>commitPlan(f,null))&&compute('B','2027-02-31T13:00','single',f)===null);
+ const badFlag=copy(bad);badFlag.blocked=false;
+ assert('W3 写入函数拒绝伪造解除阻断标志',rejects(()=>commitPlan(f,badFlag,true)));
  assert('W3 预览不写夹具、所有硬截止恒等',JSON.stringify(f)===original&&cascade.next.every(x=>x.hard_deadline===by(x.id,f).hard_deadline)&&good.next.every(x=>x.hard_deadline===by(x.id,f).hard_deadline));
  const board=statusChange(f,'B','completed');
  assert('W4 合成看板仅状态变且 ID 和数量不变',board.length===f.length&&same(by('B',board),{...b,status:'completed'})&&f.filter(x=>x.id!=='B').every(x=>same(x,by(x.id,board))));
