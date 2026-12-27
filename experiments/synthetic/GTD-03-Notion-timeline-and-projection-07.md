@@ -89,3 +89,29 @@ lets(d, This page.计划, h, This page.硬截止, r, This page.后续任务, old
 ```
 
 本原型刻意限定 B→C 同一虚构关系和保守非午夜明确时间，仅两次真实安全/危险条件，不能声称空值、纯日期、独立硬截止/依赖各个反例、多后继、递归依赖、真实全天午夜精度或并发场景均通过。原生按钮可能竞争编辑，不能把日期分离当跨服务事务或原子CAS。其价值是验证最少额外操作（一次确认）的本地模型，配合风险可视化与可信受控发布之后再接Google；真实远程联动仍未实现。
+
+
+## 后续：独立硬截止、依赖及日期精度反例（2026-12-27 12:30轮）
+
+实际独立 Dot Agent 先阅读正式 main `6f74e841` 规则，再在原已批准同一个17条／21属性免费隔离样板内临时建立日期“试验承诺”、Formula“试验风险”及原生Button。通过原授权夹具连接器准备测试日期/恢复，**按钮每次都经实际原生UI点击**，独立回读全部17条；不把测试输入准备称为UI拖动。未修改真实任务、Google、权限或创建第二个任务库。
+
+| 案例（北京时间） | 独立条件 | 实际风险 / 结果 |
+| --- | --- | --- |
+| 正控制：B 1/5 13–15 | 1/6 12:00硬截止，C 1/6 13–15 | PASS，按钮显示 Edited 1 page；同一B临时承诺 1/5 13–15，is_datetime=1 |
+| 单独越硬截止：B 1/6 10:30–12:30 | 截止12:00，后继C13:00开始；不冲突 | HOLD｜越硬截止；点击前后17条 diff=[] |
+| 单独依赖冲突：B 1/5 13:30–15:30，C暂改1/5 15–17 | B截止1/6 12:00；未逾期，B和C重叠 | HOLD｜依赖冲突；点击前后17条 diff=[] |
+| 日期级别：B计划为date-only 1/5到同日，C已恢复 | B is_datetime=0，C为精确计划（is_datetime=1） | HOLD｜时段精度未知；点击前后17条 diff=[] |
+
+所有HOLD保留正控制的原精确承诺（1/5 05:00–07:00Z），但按钮仍然显示“Button automation ran successfully”。风险属性确实可见，长任务详情需要滚动，未证实一眼可辨或移动体验。**保守边界反例**：精确时间在PST显示午夜时也可能被误判HOLD，Formula不能直接读取原始is_datetime精度；不能将午夜判断当准确通用解析，未来显式可信精度/证据由适配器提供，本地必须可复审，未知不得穿透。尚未验证空字段实机、多后继、前置/递归依赖、跨设备并发、外部发布或通知。
+
+实际设置的风险Formula（刻意限定唯一虚构B→C，不可复制为生产通用规则）：
+```text
+lets(d,prop("计划"),h,prop("硬截止"),r,prop("后续任务"),z,prop("前置任务"),if(prop("夹具ID")!="B","HOLD｜非试验对象",if(or(empty(d),empty(h),r.length()!=1,not(empty(z))),"HOLD｜缺失日期或依赖",lets(c,r.first(),q,c.prop("计划"),ci,c.prop("夹具ID"),if(or(empty(q),ci!="C"),"HOLD｜后继未知",if(or(dateStart(d)>=dateEnd(d),dateStart(h)!=dateEnd(h),dateStart(q)>=dateEnd(q),formatDate(dateStart(d),"HH:mm")=="00:00",formatDate(dateEnd(d),"HH:mm")=="00:00",formatDate(h,"HH:mm")=="00:00",formatDate(dateStart(q),"HH:mm")=="00:00",formatDate(dateEnd(q),"HH:mm")=="00:00"),"HOLD｜时段精度未知",if(dateEnd(d)>h,"HOLD｜越硬截止",if(dateEnd(d)>dateStart(q),"HOLD｜依赖冲突","PASS"))))))))
+```
+按钮公式（This page及属性通过编辑器原生类型化令牌，Valid Type date）：
+```text
+if(This page.试验风险 == "PASS", This page.计划, This page.试验承诺)
+```
+这一设计让显示风险和按钮使用同一判定值，避免双份公式漂移；显示与写入仍非CAS。三个独立反例的安全承诺拒绝为实机观察，不是完整通用产品安全通过。
+
+最终恢复原 B/C 计划各为1/5、1/6 05:00–07:00Z、is_datetime=1；UI删除试验按钮（全部视图），隔离连接器删除临时风险与承诺属性。最终全部17条业务字段、原21属性及定义精确 diff=[]，无外部副作用。
