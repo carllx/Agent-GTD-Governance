@@ -73,3 +73,48 @@ export function run(){
 const result=run();
 console.log(JSON.stringify(result,null,2));
 if(result.length!==13||result.some(x=>!x.pass))throw Error("synthetic gate mismatch");
+
+
+// Gemini v16 静态反审之后：新增旧请求迟到、取消残留及人工状态文本；V8实际9/9。
+// 极简人工恢复提示候选；只消费已证明的回读，不执行实际移除、作废或再发布。
+// attemptTerminal 必须是独立可信执行器证明旧请求已终结且不会迟到执行；人工观察旧日历值不能代替。
+export function recoveryAdvice(r,source,target,response,extra={}){
+ const common={willWrite:false,retry:false,writeSource:false,deleteAllowed:false,newPlanAllowed:false};
+ const result=reconcile(r,source,target,response);
+ const proven=validReceipt(r)&&r.phase==="ATTEMPTED"&&complete(target)&&targetIdentity(target,r)&&target.matchingCount===1&&target.lifecycle==="active"&&Array.isArray(target.fields)&&target.fields.length===3&&target.fields.every(present)&&present(target.etag);
+ const current=proven?target.fields.slice(0,2):null;
+ const msg=(label,action,details={})=>({...common,state:result.state,label,current,action,...details});
+ if(result.state==="HOLD_CANCELLED_NO_RESURRECTION"){
+  if(proven&&complete(source)&&identity(source,r)&&terminal(source))return msg("事项已取消／关闭，勿复活","核对仍存在的原绑定日历事件；确认无需保留后再单独处理。");
+  return msg(complete(source)&&identity(source,r)&&terminal(source)?"事项已取消／关闭，勿复活":"日历事件已取消、删除或不可见","核对来源和日历身份，不自动清理或重新创建。");
+ }
+ if(result.state==="PUBLISHED_SNAPSHOT_SOURCE_CHANGED"||result.state==="OBSERVED_MATCH"||result.state==="OBSERVED_MATCH_RESPONSE_UNKNOWN"){
+  return msg(result.state==="PUBLISHED_SNAPSHOT_SOURCE_CHANGED"?"日历观察已匹配，源已变更":"日历当前值已匹配","不自动重试、不覆盖来源；尚未证明设备提醒。");
+ }
+ // 只可建议人工建立新计划，不能自行使旧请求失效，也不返回可执行发送候选。
+ if(result.state==="PENDING_RECONCILE_NO_BLIND_RETRY"&&proven&&target.etag===r.expectedEtag&&target.opId!==r.opId&&complete(source)&&source.lifecycle==="active"&&sameSource(source,r)&&extra.attemptTerminal===true&&extra.operatorConfirmed===true&&extra.oldOpRetiredDurable===true&&present(extra.freshOpId)&&extra.freshOpId!==r.opId&&extra.freshOpId!==target.opId&&extra.freshOpIdUnused===true){
+  return msg("旧请求已终结且远端保持旧版","旧操作已可靠作废；从最新来源和日历版本重新走审批、预检和新操作。不复用旧操作ID。");
+ }
+ return msg("待人工核对","不自动重试；先核对来源与日历现状。");
+}
+export function runRecovery(){
+ const proof={coverageComplete:true,permissionComplete:true,parseClean:true},fields=["2027-01-05T10:00:00Z","2027-01-05T11:00:00Z","popup:2"];
+ const r={phase:"ATTEMPTED",opId:"op1",sourceId:"N",occurrence:"g1",sourceVersion:"s1",calendarId:"C",eventId:"E",marker:"N@g1",expectedEtag:"e0",desired:fields};
+ const s={...proof,sourceId:"N",occurrence:"g1",version:"s1",lifecycle:"active",proposed:fields},t={...proof,calendarId:"C",eventId:"E",marker:"N@g1",matchingCount:1,lifecycle:"active",etag:"e0",opId:"prior",fields:["2027-01-05T08:00:00Z","2027-01-05T09:00:00Z","popup:2"]};
+ const a={...t,etag:"e1",opId:"op1",fields},unknown={status:"unknown"},e={attemptTerminal:true,operatorConfirmed:true,oldOpRetiredDurable:true,freshOpId:"op2",freshOpIdUnused:true};
+ const test=[
+ ["旧版本仍在+人工确认不能证明旧请求不会迟到",()=>recoveryAdvice(r,s,t,unknown,{...e,attemptTerminal:false}).label==="待人工核对"],
+ ["旧请求可靠终结但未持久作废，不建议新计划",()=>recoveryAdvice(r,s,t,unknown,{...e,oldOpRetiredDurable:false}).label==="待人工核对"],
+ ["新ID重用旧ID或当前目标使用过的ID均拒绝",()=>[r.opId,t.opId].every(id=>recoveryAdvice(r,s,t,unknown,{...e,freshOpId:id}).label==="待人工核对")],
+ ["新ID是否使用未知，拒绝",()=>recoveryAdvice(r,s,t,unknown,{...e,freshOpIdUnused:false}).label==="待人工核对"],
+ ["旧请求可信终结、作废、同意和新ID同满足也只建议走完整新流程",()=>{const v=recoveryAdvice(r,s,t,unknown,e);return v.label==="旧请求已终结且远端保持旧版"&&!v.newPlanAllowed&&!v.willWrite&&!v.retry}],
+ ["源取消后目标仍活跃只建议核对残留且不自动删除",()=>{const v=recoveryAdvice(r,{...s,lifecycle:"cancelled"},a,unknown,e);return v.action.includes("原绑定")&&!v.deleteAllowed&&!v.willWrite&&!v.retry}],
+ ["目标身份/覆盖不确证时，不显示当前时段或建议特定删除",()=>{const v=recoveryAdvice(r,{...s,lifecycle:"cancelled"},{...a,eventId:"other"},unknown,e);return v.current===null&&!v.action.includes("原绑定")&&!v.deleteAllowed}],
+ ["丢响应观察匹配但来源变更，仅显示当前日历时段",()=>{const v=recoveryAdvice(r,{...s,version:"s2"},a,unknown,e);return v.label==="日历观察已匹配，源已变更"&&eq(v.current,fields.slice(0,2))&&!v.writeSource&&!v.retry}],
+ ["日历事件缺失不能把活动源误叫已取消",()=>{const v=recoveryAdvice(r,s,{...t,lifecycle:"missing"},unknown,e);return v.label==="日历事件已取消、删除或不可见"&&v.current===null&&!v.deleteAllowed}],
+ ];
+ return test.map(([name,f])=>({name,pass:!!f()}));
+}
+const recoveryResults=runRecovery();
+console.log(JSON.stringify(recoveryResults,null,2));
+if(recoveryResults.length!==9||recoveryResults.some(x=>!x.pass))throw Error('synthetic recovery advice mismatch');
