@@ -102,12 +102,14 @@ export function routeLifecycle(intent,view,proof={}){
  if(view.recurring===true&&(intent.occurrence!==view.occurrence||!intent.occurrence||intent.seriesScope===true))return out("HOLD_OCCURRENCE_SCOPE");
  if(view.generation!==intent.generation)return out("HOLD_GENERATION");
  if(proof.explicitAuthority!==true)return out("HOLD_AUTHORITY");
- const receiptMatches=proof.receiptOpId===intent.opId&&proof.receiptLogicalId===intent.logicalId&&proof.receiptGeneration===intent.generation&&proof.receiptIntentFingerprint===intent.intentFingerprint&&typeof intent.intentFingerprint==="string"&&intent.intentFingerprint.length>0;
+ const receiptMatches=proof.receiptOpId===intent.opId&&proof.receiptLogicalId===intent.logicalId&&proof.receiptGeneration===intent.generation&&proof.receiptIntentFingerprint===intent.intentFingerprint&&typeof intent.intentFingerprint==="string"&&intent.intentFingerprint.length>0&&(!view.recurring||proof.receiptOccurrence===intent.occurrence);
  if(proof.sameOpCompleted===true||intent.action==="sync_echo"&&proof.knownEcho===true)return receiptMatches?out("NO_CHANGE_ALREADY_HANDLED"):out("HOLD_RECEIPT_IDENTITY");
  if(intent.action==="sync_echo")return out("HOLD_UNKNOWN_ECHO");
  if(intent.action==="recover")return out("RECONCILE_READ_ONLY");
  if(!["not_sent","definitively_rejected"].includes(proof.priorAttempt))return out("HOLD_UNKNOWN_NO_RETRY");
  if(proof.singleWriter!==true||typeof intent.expectedVersion!=="string"||!intent.expectedVersion||proof.currentVersion!==intent.expectedVersion)return out("HOLD_VERSION_OR_WRITER");
+ // Alpha只在关联两端独立活动态已核验时提出跨源变更；终态/分歧人工复审，不动独立本地入口。
+ if(view.bindingCount===1&&["promote_event","edit_commitment","cancel_event","delete","restore"].includes(intent.action)&&(view.taskLifecycle!=="active"||view.eventLifecycle!=="active"||view.lifecycle!=="active"))return out("HOLD_LINKED_LIFECYCLE_REVIEW");
  if(view.lifecycle==="missing_unknown")return out("HOLD_UNKNOWN_NOT_DELETED");
  if(view.lifecycle==="cancelled"||view.lifecycle==="deleted"||view.lifecycle==="completed"){
   if(intent.action!=="restore")return out("HOLD_TERMINAL_NO_RESURRECTION");
@@ -160,7 +162,7 @@ export function runLifecycle(){
  const v={logicalId:"L-C",generation:"g1",lifecycle:"active",bindingCount:0,calendarId:"calendar-test",eventId:"C"};
  const p={isolated:true,permissionsComplete:true,coverageComplete:true,explicitAuthority:true,priorAttempt:"not_sent",singleWriter:true,currentVersion:"s1",calendarIdentityComplete:true,noEquivalent:true,actualCommitment:true,explicitManage:true,constraintsPass:true,legacyInput:base};
  const i={logicalId:"L-C",generation:"g1",opId:"op1",expectedVersion:"s1",intentFingerprint:"fixture-intent"};
- const bound={...v,taskId:"manage-C",bindingCount:1};
+ const bound={...v,taskId:"manage-C",bindingCount:1,taskLifecycle:"active",eventLifecycle:"active"};
  const empty={...v,calendarId:null,eventId:null};
  const route=(action,item=v,proof=p,other={})=>routeLifecycle({...i,action,...other},item,proof);
  const checks=[
@@ -178,9 +180,9 @@ export function runLifecycle(){
  ["旧版或权限未知不允许更改",()=>route("edit_plan",bound,{...p,currentVersion:"s2"}).state==="HOLD_VERSION_OR_WRITER"&&route("edit_plan",bound,{...p,permissionsComplete:false}).state==="HOLD_SCOPE_OR_COVERAGE"],
  ["旧门普通任务取消忽略残留，顶层取消不跳过",()=>decision({...base,ordinaryTask:true,action:"cancel"})==="NO_ADDITIONAL_MIRROR"&&route("cancel_event",bound).state==="CANCEL_THIS_EVENT_REVIEW"],
  ["完成任务不取消事件，事件取消不完成任务",()=>route("complete_task",bound).cancelCalendar===false&&route("cancel_event",bound).completeTask===false],
- ["未知缺失不是删除，终态拒绝迟到复活",()=>route("promote_event",{...v,lifecycle:"missing_unknown"}).state==="HOLD_UNKNOWN_NOT_DELETED"&&route("edit_commitment",{...bound,lifecycle:"cancelled"}).state==="HOLD_TERMINAL_NO_RESURRECTION"],
+ ["未知缺失不是删除，终态拒绝迟到复活",()=>route("promote_event",{...v,lifecycle:"missing_unknown"}).state==="HOLD_UNKNOWN_NOT_DELETED"&&route("edit_commitment",{...bound,lifecycle:"cancelled"}).state==="HOLD_LINKED_LIFECYCLE_REVIEW"],
  ["删除需要明确对象及单独授权，不级联",()=>{const x=route("delete",bound,{...p,exactDeleteTarget:true,explicitDelete:true},{objectType:"task"});return x.state==="DELETE_THIS_OBJECT_REVIEW"&&!x.deleteAllowed&&!x.cascade}],
- ["恢复保留墓碑、新代际且旧请求拒绝",()=>route("restore",{...bound,lifecycle:"cancelled"},{...p,explicitRestore:true,generationUnused:true},{newGeneration:"g2"}).preserveTombstone===true&&route("edit_plan",{...bound,generation:"g2"}).state==="HOLD_GENERATION"],
+ ["恢复保留墓碑、新代际且旧请求拒绝",()=>route("restore",{...v,lifecycle:"cancelled"},{...p,explicitRestore:true,generationUnused:true},{newGeneration:"g2"}).preserveTombstone===true&&route("edit_plan",{...bound,generation:"g2"}).state==="HOLD_GENERATION"],
  ["循环实例必须明确、全系列另外审查",()=>route("complete_task",{...bound,recurring:true,occurrence:"C@1"},p,{occurrence:"C@2"}).state==="HOLD_OCCURRENCE_SCOPE"&&route("complete_task",{...bound,recurring:true,occurrence:"C@1"},p,{occurrence:"C@1",seriesScope:true}).state==="HOLD_OCCURRENCE_SCOPE"],
  ["同操作完成和已知同步回声不重复；未知回声隔离",()=>route("promote_event",bound,{...p,sameOpCompleted:true,receiptOpId:"op1",receiptLogicalId:"L-C",receiptGeneration:"g1",receiptIntentFingerprint:"fixture-intent"}).state==="NO_CHANGE_ALREADY_HANDLED"&&route("sync_echo",bound,{...p,knownEcho:true,receiptOpId:"op1",receiptLogicalId:"L-C",receiptGeneration:"g1",receiptIntentFingerprint:"fixture-intent"}).state==="NO_CHANGE_ALREADY_HANDLED"&&route("sync_echo",bound).state==="HOLD_UNKNOWN_ECHO"],
  ["重同步仅重读，未知操作恢复只读",()=>route("edit_commitment",bound,{...p,tokenExpired:true}).state==="FULL_READ_NO_REMOTE_WRITE"&&route("recover",bound,{...p,priorAttempt:"unknown"}).state==="RECONCILE_READ_ONLY"],
@@ -193,3 +195,62 @@ export function runLifecycle(){
 const lifecycleResults=runLifecycle();
 console.log(JSON.stringify(lifecycleResults,null,2));
 if(lifecycleResults.length!==22||lifecycleResults.some(x=>!x.pass))throw Error('synthetic lifecycle routing mismatch');
+
+
+// MVP alpha连续用户旅程：路由只给候选；状态推进来自明确标注的独立虚构观察，不由候选自动写回。
+export function runMvpJourney(){
+ const p={isolated:true,permissionsComplete:true,coverageComplete:true,explicitAuthority:true,priorAttempt:"not_sent",singleWriter:true,calendarIdentityComplete:true,noEquivalent:true,actualCommitment:true,explicitManage:true,constraintsPass:true,legacyInput:cases.find(x=>x.id==="SC18").input};
+ const snapshots={event:{logicalId:"L-C",generation:"g1",version:"c0",recurring:true,occurrence:"C@2027-01-06",lifecycle:"active",bindingCount:0,calendarId:null,eventId:null},task:{logicalId:"L-B1",generation:"g1",version:"t0",lifecycle:"active",bindingCount:0,taskId:null},history:[]};
+ const rec=[];
+ const chk=(stage,action,v,proof,expected,extra={})=>{
+  const intent={action,logicalId:v.logicalId,generation:v.generation,occurrence:v.occurrence,expectedVersion:v.version,opId:stage,intentFingerprint:stage,...extra};
+  const result=routeLifecycle(intent,v,{...p,currentVersion:v.version,...proof});
+  rec.push({stage,expected,actual:result.state,pass:result.state===expected&&["willWrite","retry","deleteAllowed","newEventAllowed","writeSource"].every(k=>result[k]===false),preserveEventId:result.preserveEventId});return result;
+ };
+ chk("T1","create_calendar",snapshots.event,{},"CALENDAR_ONLY_CANDIDATE");
+ // 虚构用户原生创建后的独立读取。
+ snapshots.event={...snapshots.event,version:"c1",calendarId:"CAL-TEST",eventId:"C-1",calendarTime:["13:00","15:00"]};
+ const promote=chk("T2","promote_event",snapshots.event,{},"BIND_MANAGEMENT_CANDIDATE");
+ if(promote.preserveEventId!=="C-1")throw Error("event identity");
+ // 独立虚构观察确认管理行存在。两端生命周期独立字段，非由候选自动生成。
+ snapshots.event={...snapshots.event,version:"c2",taskId:"N-C",bindingCount:1,taskLifecycle:"active",eventLifecycle:"active",importance:"high",plan:["13:00","15:00"]};
+ chk("T2-repeat","promote_event",snapshots.event,{},"REUSE_EXISTING_BINDING");
+ chk("T3","create_task",snapshots.task,{},"TASK_ONLY_CANDIDATE");
+ snapshots.task={...snapshots.task,version:"t1",taskId:"N-B1",importance:"high",plan:["10:00","11:00"]};
+ chk("T4a","organize",snapshots.task,{},"NOTION_LOCAL_CANDIDATE");
+ // 人工重要性修改后的独立观测。
+ snapshots.task={...snapshots.task,version:"t2",importance:"low"};
+ chk("T4b","edit_plan",snapshots.task,{},"HOLD_VERSION_OR_WRITER",{expectedVersion:"t1"});
+ chk("T4c","edit_plan",snapshots.task,{},"NOTION_LOCAL_CANDIDATE");
+ snapshots.task={...snapshots.task,version:"t3",plan:["11:00","12:00"]};
+ snapshots.event={...snapshots.event,version:"c3",calendarTime:["11:30","13:30"]};
+ chk("T5","edit_commitment",snapshots.event,{constraintsPass:false},"HOLD_CONFLICT_KEEP_BOTH");
+ // 另外明确模拟人类把准备计划复原至10–11的独立观察，非自动解决、不回滚Calendar。
+ snapshots.task={...snapshots.task,version:"t4",plan:["10:00","11:00"]};
+ chk("T6a","edit_commitment",snapshots.event,{},"CALENDAR_UPDATE_REVIEW_CANDIDATE");
+ chk("T6b","recover",snapshots.event,{priorAttempt:"unknown"},"RECONCILE_READ_ONLY");
+ chk("T6c","edit_commitment",snapshots.event,{priorAttempt:"unknown"},"HOLD_UNKNOWN_NO_RETRY");
+ // 另一个明确虚构人类原生日历操作：取消原事件，管理任务保持active。
+ snapshots.event={...snapshots.event,version:"c4",eventLifecycle:"cancelled"};
+ snapshots.history.push({eventId:"C-1",occurrence:snapshots.event.occurrence,generation:"g1",eventLifecycle:"cancelled"});
+ chk("T7","edit_commitment",snapshots.event,{},"HOLD_LINKED_LIFECYCLE_REVIEW");
+ chk("T8a","restore",snapshots.event,{explicitRestore:true,generationUnused:true},"HOLD_LINKED_LIFECYCLE_REVIEW",{newGeneration:"g2"});
+ // 仅模拟人类随后单独确认且原生恢复后的独立观察（非执行上一步）。
+ snapshots.event={...snapshots.event,version:"c5",generation:"g2",eventLifecycle:"active"};
+ chk("T8b","edit_plan",snapshots.event,{},"HOLD_GENERATION",{generation:"g1"});
+ chk("T8c","complete_task",snapshots.event,{},"HOLD_OCCURRENCE_SCOPE",{occurrence:"C@2027-01-13"});
+ chk("T8d","complete_task",snapshots.event,{},"COMPLETE_THIS_TASK_CANDIDATE");
+ chk("X1","edit_plan",snapshots.task,{permissionsComplete:false},"HOLD_SCOPE_OR_COVERAGE");
+ chk("X2","edit_plan",snapshots.task,{coverageComplete:false},"HOLD_SCOPE_OR_COVERAGE");
+ chk("X3","edit_commitment",snapshots.event,{tokenExpired:true},"FULL_READ_NO_REMOTE_WRITE");
+ const receipt={sameOpCompleted:true,receiptOpId:"R",receiptLogicalId:snapshots.event.logicalId,receiptGeneration:"g2",receiptIntentFingerprint:"R",receiptOccurrence:"C@2027-01-13"};
+ chk("R","edit_commitment",snapshots.event,receipt,"HOLD_RECEIPT_IDENTITY");
+ chk("R","edit_commitment",snapshots.event,{...receipt,receiptOccurrence:snapshots.event.occurrence},"NO_CHANGE_ALREADY_HANDLED");
+ const other={...snapshots.event,lifecycle:"completed",taskLifecycle:"completed",eventLifecycle:"active"};
+ chk("X4","edit_commitment",other,{},"HOLD_LINKED_LIFECYCLE_REVIEW");
+ chk("X5","edit_commitment",{...snapshots.event,eventLifecycle:undefined},{},"HOLD_LINKED_LIFECYCLE_REVIEW");
+ if(rec.length!==23||rec.some(r=>!r.pass)||snapshots.event.eventId!=="C-1"||snapshots.event.bindingCount!==1||snapshots.task.importance!=="low"||snapshots.history.length!==1)throw Error("MVP journey mismatch");
+ return {results:rec,snapshots};
+}
+const mvpJourney=runMvpJourney();
+console.log(JSON.stringify(mvpJourney,null,2));
