@@ -73,3 +73,19 @@ Notion 在 [2026-12-16 发布](https://www.notion.com/releases/2026-12-16) Custo
 另核对原样板客观紧迫公式只比较硬截止与固定合成时点，不读取计划/前置关系，不能冒充冲突警报。实际只新建一个临时截止风险 Formula：缺计划/截止为未判定，日期精度不明确（保守处理午夜）为精度待核，其他精确时间尝试 `dateEnd(计划)>硬截止`。在 Timeline 条的原生可见属性中显示，B真实拖动+1日立即从“未越硬截止”变为“⚠ 越硬截止”，反拖自动恢复。**可视化警告 PASS，不自动拦截不合规修改。** 精确午夜可能被保守标未知，日期精度与依赖公式未全面验证。移除本轮新增公式，17条全回读和schema属性定义diff=[]；无新数据库、费用、真实任务或账户联动。
 
 最轻候选：原生计划条和显著客观风险 Formula，实现拟议计划人机交互；只有独立权限范围、硬截止、依赖与版本/回执检查通过，才允许适配器发布真实时间承诺到 Google Calendar。原生显示/公式不是写锁，无CAS时停止自动跨端发布，不因风险提示成功声称完整安全。
+
+
+## 后续：原生免费按钮条件写入本地承诺（2026-12-27 12:00轮）
+
+独立 Dot Agent 实际在原已获批17条、21属性虚构库测试。只新建临时日期“试验承诺”和一个原生数据库Button。实际原生 Edit property→日期属性→Custom formula 可用，编辑器要求 date/undefined，当前页与关联页属性须通过原生自动补全令牌，而非普通字符串；没有使用外部集成或付费自动化。
+
+- 安全拟议 B 1/5 13–15+08，原硬截止、后继 C 1/6 13–15不变。实际一次按钮执行仅 B 临时承诺日期准确写入 start/end/is_datetime=1；同一任务源，不新增记录。
+- 真实拖 B 至1/6 13–15+08，越过独立截止且与 C 重叠；再次点击同按钮，实际回读全部17条，仅拟议计划发生变更，临时承诺仍为1/5 13–15。**本地条件分离 PASS，非强CAS或提交到日历。** 危险按钮仍显示 “Button automation ran successfully”，无明确HOLD反馈，误导风险是实见，后续必须将此前实测风险Formula/状态提示与发布门关联；不可把toast当承诺成功。
+- 逆拖 B恢复，实际删除仅此轮两临时属性（按钮确认移除其全部视图），最终17条业务字段和21项原schema property state diff=[]。未连接Google、未触碰真实任务或获新授权。
+
+公式逻辑（实际在 UI 中令牌化后保存；下面是可审查逻辑文本，不可直接复制普通字符串冒充Notion令牌）：
+```text
+lets(d, This page.计划, h, This page.硬截止, r, This page.后续任务, old, This page.试验承诺, b, This page.夹具ID, z, This page.前置任务, if(b != "B" or empty(d) or empty(h) or r.length()!=1 or not(empty(z)), old, lets(c,r.first(),q,c.计划,ci,c.夹具ID,if(empty(q) or ci != "C",old,if(dateStart(d)<dateEnd(d) and dateStart(h)==dateEnd(h) and dateStart(q)<dateEnd(q) and formatDate(dateStart(d),"HH:mm")!="00:00" and formatDate(dateEnd(d),"HH:mm")!="00:00" and formatDate(h,"HH:mm")!="00:00" and formatDate(dateStart(q),"HH:mm")!="00:00" and formatDate(dateEnd(q),"HH:mm")!="00:00" and dateEnd(d)<=h and dateEnd(d)<=dateStart(q),d,old)))))
+```
+
+本原型刻意限定 B→C 同一虚构关系和保守非午夜明确时间，仅两次真实安全/危险条件，不能声称空值、纯日期、独立硬截止/依赖各个反例、多后继、递归依赖、真实全天午夜精度或并发场景均通过。原生按钮可能竞争编辑，不能把日期分离当跨服务事务或原子CAS。其价值是验证最少额外操作（一次确认）的本地模型，配合风险可视化与可信受控发布之后再接Google；真实远程联动仍未实现。
