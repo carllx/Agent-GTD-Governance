@@ -14,12 +14,14 @@
 - 启动规则均为候选，须经审查及明确采纳。不得将模型模拟分析等同于真实跨宿主执行。
 
 ## 工作方式
-一个议题对应一个可验证的问题。独立提案 → 具体反例 → 修订 → 独立验证 → 裁决。保留异议和关联议题，通过拉取请求（Pull Request，PR）修改协议及共享技能。避免递归触发；启动阶段采用人工触发交接。
+一个议题对应一个可验证的问题。独立提案 → 具体反例 → 修订 → 独立验证 → 裁决。保留异议和关联议题，通过拉取请求（Pull Request，PR）修改协议及共享技能。避免递归触发；按当前授权有界巡检与实际交接，不将局部冻结误作总体结束。
 
-## 入口
-- [AGENTS.md](AGENTS.md)：参与者规则。
-- [第二轮候选协议](docs/drafts/round-02.md)：协议提案及未决异议。
-- [合成夹具](experiments/synthetic/FIXTURE-RW-01.json)：虚构冲突场景，不含真实账号数据。
+## 当前入口与状态
+- [AGENTS.md](AGENTS.md)：唯一当前指导入口，包括最新用户决定与核心验收；先读该文件，再读对应议题和固定版本。
+- **当前选型仅 Notion / Obsidian 二选一**，不购买、不迁移、不重复建任务；现有 Todoist＋Google Calendar 仅作过渡；实际拖拽和数据回写、设备通知仍待验。
+- [#8](https://github.com/carllx/Agent-GTD-Governance/issues/8)：真实工作台验收；[#12](https://github.com/carllx/Agent-GTD-Governance/issues/12)：持续协作治理；[#14](https://github.com/carllx/Agent-GTD-Governance/issues/14)：最小可运行成果晋级。
+- [历史：第二轮候选协议](docs/drafts/round-02.md)：原始讨论存档，**不是现行指令或当前交接**。
+- [历史固定合成夹具](experiments/synthetic/FIXTURE-RW-01.json)：虚构冲突场景，其中的数字、阈值与示例状态只是测试输入，不是当前业务规则。
 - [中英专业术语及参考资料](docs/terminology.md)：术语约定与方法来源。
 
-初始状态：BOOTSTRAP / 仅研究。原启动记录尚未验证自动跨平台循环或生产集成；后续实验以对应议题和实际证据为准。
+当前状态：研究进行中。已有真实产品观察、可复跑合成代码及定时交接记录，尚未完成真实端到端安全同步与设备提醒；不得把合成候选或旧启动状态当成现状。
