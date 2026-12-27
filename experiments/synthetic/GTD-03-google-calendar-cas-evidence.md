@@ -97,3 +97,8 @@ function myFunction() {
 **第一轮**：10:58:28 实际条件改期并读回，仍同 ID/标记/唯一列表，最终单个 popup 提前2分钟、useDefault=false。旧提醒目标11:04，新提醒目标11:07，事件11:09–11:11+08。用户11:07:25提供实际系统通知截图，标题与11:09事件一致（私有截图不入仓）；11:09明确确认11:04没有旧提醒，11:11称iPhone好像未收到。Mac/系统通知实见 PASS，旧提醒抑制用户观察 PASS（仅该次），iPhone未观察到，**移动通知未通过**，不能把Mac证明外推至手机。
 
 **快速复测**：用户11:11明确要求尽量一分钟内再测原同一事件。11:13:11实际条件PATCH提交后初次校验不满足全部断言，停止且未重试写；独立只读核实实际最终事件11:14:26–11:16:26+08、单popup提前0分钟、useDefault=false、原ID/marker/唯一、etag变化、status confirmed。首次guard不一致原因为未知（可能时钟精度/读回延迟但未证）；不将回读延迟当原子事务。11:15:48用户明确报告Mac与iPhone均未收到。**该次实际系统提醒失败**，未证明是传播时延、零提前提醒设置、设备同步或其他原因。与第一轮同时存在两个变量：调度提前量较长/短及popup提前2分钟/0分钟，不能推出单一故障原因。禁止因失败无界重试、重新创建事件、或擅自改真实通知设置。先确认iPhone日历中是否实际可见合成事件，再按手机原生Calendar/Google Calendar及通知权限分别诊断；如需再试由用户确认方便的时窗。仍不能声称生产同步已通过。
+
+
+### 设备诊断实证（11:17–11:26）
+
+用户确认 iPhone Apple Calendar 能看到同一测试日程；事件详情 Alert 1 = At time of event、Alert 2 = None，符合一次0分钟popup的预期显示；用户确认系统 Customize Notifications → Upcoming Events 已开启。用户检查 Calendar Accounts → Fetch New Data，Google 账户显示 **Fetch**，其iCloud账户显示Push（账户标识不入仓）。这支持“手机最终收到事件及配置，但第三方账户更新可能不够及时”的具体线索；仍未证明11:14:26之前是否已同步、实际Fetch频率、单日历Event Alerts或Focus影响。Apple [Calendar settings](https://support.apple.com/en-euro/guide/iphone/iphc37be2016/ios) 说明不支持Push的账户可按Fetch周期刷新，Automatically在充电且Wi-Fi时获取；不能把iCloud账户Push等同Google账户Push。Google [同步手机](https://support.google.com/calendar/answer/151674?co=GENIE.Platform%3DiOS&hl=en) 与 [iOS通知设置](https://support.google.com/calendar/answer/37242?co=GENIE.Platform%3DiOS&hl=en-7) 将官方Google Calendar App列为另一候选通知路径，未安装或修改任何设备设置。优先查实际Fetch间隔及原生App通知，不切换iCloud、不全局调整账户或新增提醒责任方。
