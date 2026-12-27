@@ -139,3 +139,29 @@ if(This page.试验反馈 == "待确认变更", This page.计划, This page.试�
 完整恢复：恢复B/C原计划、删除三项临时属性并复原显示顺序。甘特原/最终 SHOW：事项、夹具ID、层级、父项、前置任务、状态、硬截止；测试时仅在事项后插入[试验反馈、试验确认拟议计划]。任务板原/最终 SHOW：夹具ID、层级、父项、客观紧迫性、硬截止、覆盖提示、人工锁定、事项；测试仅在首位插入两项临时属性。最终17条业务字段、21项属性及定义、五个原生视图（Default view / 四象限任务 / 四象限项目 / 状态看板 / 甘特）完整结构各 diff=[]。未访问真实库、Google、真实数据或扩大权限。
 
 **结论**：零付费原生固定入口已证可就地展示“待确认／本地一致／HOLD”；用户仅一次额外确认，不用生成HTML。真正生产发布回执、手机体验仍是独立验收，不把本地可视化当同步通过。
+
+
+## 后续：零后继／多后继的原生列表遍历（2026-12-27 13:30轮）
+
+独立 Dot Agent 真实读取正式规则及 Gemini v17，隔离原17记录库，仅创建临时单向自关系“试验后继”和Formula“试验多后继”，连接器只准备临时关系，真实甘特界面读Formula2.0；不修改任何原计划、截止、已有关系或按钮，不访问真实数据。
+
+| 用例 | 实际原生Formula结果 |
+|---|---|
+| F原来无后继，临时关系空 | PASS｜0后继｜ |
+| B临时关联[C,F]。B Jan5 05–07Z；C Jan6 05–07Z（安全），F Jan5 01–02:30Z（冲突） | HOLD｜依赖冲突｜安全,冲突 |
+| F临时关联[B,C]。F Jan5 01–02:30Z，B Jan5 05–07Z，C Jan6 05–07Z | PASS｜2后继｜安全,安全 |
+
+真实Formula 2.0，无固定 B/C 夹具ID逻辑，使用 `r.map(...)`：
+```text
+lets(d,prop("计划"),h,prop("硬截止"),r,prop("试验后继"),z,prop("前置任务"),if(or(empty(d),empty(h)),"HOLD｜缺日期",if(or(dateStart(d)>=dateEnd(d),dateStart(h)!=dateEnd(h),formatDate(dateStart(d),"HH:mm")=="00:00",formatDate(dateEnd(d),"HH:mm")=="00:00",formatDate(h,"HH:mm")=="00:00"),"HOLD｜精度未知",if(dateEnd(d)>h,"HOLD｜越硬截止",if(not(empty(z)),"HOLD｜前置待另验",lets(e,r.map(lets(q,current.prop("计划"),if(empty(q),"未知",if(or(dateStart(q)>=dateEnd(q),formatDate(dateStart(q),"HH:mm")=="00:00",formatDate(dateEnd(q),"HH:mm")=="00:00"),"未知",if(dateEnd(d)>dateStart(q),"冲突","安全"))))),if(e.includes("未知"),"HOLD｜后继未知",if(e.includes("冲突"),"HOLD｜依赖冲突｜"+e.join(","),"PASS｜"+format(r.length())+"后继｜"+e.join(",")))))))))
+```
+**范围不升级：** 只证明局部0/2列表遍历及任一已知冲突可见。未知分支为保守逻辑（本轮未专门触发），前置关系仍一律HOLD待另验；临时关系并非生产权威关系完整性、不证明双向原子、图无循环或发布按钮。原21项schema（及定义）与17记录以及5原生视图完整结构diff=[]；甘特原／最终SHOW同为事项、夹具ID、层级、父项、前置任务、状态、硬截止；已移除本轮两临时属性。未新建真实对象。
+
+后续实际小屏交互验收（尚未做，不能以桌面缩放代替）：iPhone原生界面同ID卡片第一屏能辨待确认/一致/HOLD和具体原因；无需点击详情即可找到对应确认方式（不要求精细拖拽，普通触控可操作即可）；滚动、裁截、误触、按钮常驻、按后状态变化、关闭/重入及提醒送达分别记人类和实机证据。不能为求通过隐去HOLD原因或装新插件/新增权限。
+
+### Notion完整读取的实际API边界（同轮一手资料与合成契约）
+
+- [查询大型数据源](https://developers.notion.com/guides/data-apis/query-large-data-sources) 中明确 `request_status.type = "incomplete"` 可能与 `has_more=false` 同时存在。须读取每页状态和游标，不能将字符串比较或最后一页当完整证据。若大库分页需要稳定创建时间分窗，属于后续实现；未知或截断先拒绝，本轮不实现大库导出。
+- [页面属性值](https://developers.notion.com/reference/page-property-values#relation) 与 [读取属性条目](https://developers.notion.com/reference/retrieve-a-page-property) 说明关系超过25项需要额外分页，缺相关数据源访问时可能返回空；必须用同一授权闭合图的稳定属性ID，检查双向关系完整性、每页终止游标及经过证明的权限范围。HTML原型的图签名或MCP字段汇总不能代替这些真实证据。
+- 每个逻辑读取批次保存同一查询行的源版本、ID/代际、状态、优先级、日期与后续属性查询结果，不拼接旧帧与新帧；若查询分多页或需要关系属性读取，API未证明跨页原子快照。可比较两个完整观测并拒绝变化，但同值、同分钟时间戳、甚至相同签名均不能排除ABA、跨读取时刻或读写间竞态。官方[更新页](https://developers.notion.com/reference/patch-page)没有在当前研究中找到可依赖的源端条件写合同；不将“单次读回”称原子，也不直接自动跨端发布。
+- [合成契约 09ff499c](https://github.com/carllx/Agent-GTD-Governance/commit/09ff499c901c3d221b34b14ebbb79b2015bb1d1e) 追加9项实际V8回归，检查官方对象形态的截断、分页闭合、权限、关系双向覆盖、同批标量绑定、同分钟字段变化与相等仍非原子。输入是规范化合成回执，范围/权限证明由独立可信适配器提供；尚未在真实Notion端验证该适配器。既不能从`OBSERVED_EQUAL_NOT_ATOMIC`推导CAS，也不授权自动发布。
