@@ -16,6 +16,13 @@ export function parseTime(raw){
  const n=Date.parse(m[6]===undefined?raw.slice(0,16)+":00"+zone:raw);
  return Number.isFinite(n)?{epochMs:n,iso:new Date(n).toISOString(),precision:m[6]===undefined?"minute":m[7]?"fraction-"+m[7].length:"second"}:null;
 }
+// 保守兼容冻结原型：数值偏移限制 ±14:00。RFC3339语法本身更宽（§5.6），不是同一概念。
+// 必须在规范化成Z之前检查原输入，避免丢弃偏移信息后误放行。
+export function profileTime(raw){
+ const t=parseTime(raw);if(!t)return null;
+ const zone=raw.match(/(Z|[+-]\d{2}:\d{2})$/)[0];
+ return zone==="Z"||Number(zone.slice(1,3))*60+Number(zone.slice(4))<=14*60?t:null;
+}
 // proof 只能由独立可信读取适配层传入，纯模拟布尔值不证明真实覆盖。
 function readSnapshot(raw,proof){
  if(!raw||proof?.coverageComplete!==true||proof.permissionComplete!==true||proof.parseClean!==true||!Array.isArray(proof.explicitEmpty))return null;
@@ -24,7 +31,7 @@ function readSnapshot(raw,proof){
  const snapshot={...raw,verifiedEmpty:proof.explicitEmpty.slice()},precision={};
  for(const k of timeFields){
   if(raw[k]===null){if(!proof.explicitEmpty.includes(k))return null;precision[k]=null;}
-  else {const z=parseTime(raw[k]);if(!z)return null;snapshot[k]=z.iso;precision[k]=z.precision;}
+  else {const z=profileTime(raw[k]);if(!z)return null;snapshot[k]=z.iso;precision[k]=z.precision;}
  }
  return {snapshot,precision};
 }
@@ -35,7 +42,7 @@ export function bridge(validate,bRaw,cRaw,request,proof,authority={}){
  if(!request||!request.changes||typeof request.changes!=="object"||Array.isArray(request.changes))return hold("REQUEST_INVALID");
  for(const [k,a] of Object.entries(request.changes)){
   if(timeFields.includes(k)&&a?.op==="set"){
-   const z=parseTime(a.value);if(!z)return hold("TIME_UNVERIFIED");
+   const z=profileTime(a.value);if(!z)return hold("TIME_UNVERIFIED");
    changes[k]={...a,value:z.iso};requestPrecision[k]=z.precision;
   }else{changes[k]=a;if(timeFields.includes(k)&&a?.op==="clear")requestPrecision[k]=null;}
  }
@@ -46,7 +53,7 @@ export function bridge(validate,bRaw,cRaw,request,proof,authority={}){
   const v=x=>g.map(k=>x[k]);
   if(eq(v(r.base),v(r.proposal))||eq(v(r.current),v(r.proposal)))continue;
   if(!eq(v(r.base),v(r.current)))return hold("THREE_WAY_CONFLICT:"+g.join(","));
-  for(const k of g){next[k]=r.proposal[k];if(timeFields.includes(k))precision[k]=requestPrecision[k];}
+  for(const k of g){next[k]=r.proposal[k];if(timeFields.includes(k)){if(!Object.hasOwn(requestPrecision,k))return hold("TIME_PRECISION_MISSING");precision[k]=requestPrecision[k];}}
  }
  next.verifiedEmpty=timeFields.filter(k=>next[k]===null);
  if((next.start===null)!==(next.end===null)||next.start!==null&&(parseTime(next.start).epochMs>=parseTime(next.end).epochMs||(next.cutoff!==null&&parseTime(next.end).epochMs>parseTime(next.cutoff).epochMs)))return hold("MERGED_INVARIANT");
@@ -83,3 +90,74 @@ const b=readFileSync(new URL("./GTD-03-analysis-review-reentry-test.mjs",import.
 const result=run(a,b);
 console.log(JSON.stringify(result,null,2));
 if(result.results.length!==8||result.results.some(x=>!x.pass))throw Error("synthetic contract mismatch");
+
+
+// 直接完成到开始（Finish-to-Start, FS）零滞后研究门；并不证明递归依赖或真实CAS。
+// 仅抽取冻结原型已知纯函数，不运行浏览器交互或外部代码。
+function frozenGraph(html){
+ const part=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);if(i<0||j<0)throw Error("冻结函数边界缺失");return html.slice(i,j)};
+ const m=html.match(/<script id="fixture"[^>]*>([\s\S]*?)<\/script>/);
+ if(!m)throw Error("冻结夹具缺失");
+ const fixture=JSON.parse(m[1]); // 下方采用明确已知常量边界，避免执行UI
+ const helpers=part("const by=","const objective=")+part("function canonicalTree(","function proposalSignature(")+part("function findings(","function descend(");
+ return new Function("fixture","items",helpers+";return {findings,baselineSignature,parseInstant}")(fixture,fixture.items);
+}
+export function graphBridge(validate,baseRows,approvedRows,currentRows,request,proof,authority,helpers){
+ const {findings,baselineSignature,parseInstant}=helpers;
+ if(proof?.completeRows!==true||proof.completeIncoming!==true||proof.completeOutgoing!==true||proof.permissionsComplete!==true||proof.relationType!=="FS_ZERO_LAG"||typeof proof.sourceVersion!=="string"||!proof.sourceVersion||proof.sourceVersion!==proof.approvedVersion)return hold("DEPENDENCY_COVERAGE_OR_VERSION");
+ try{
+  if(baselineSignature(approvedRows)!==baselineSignature(currentRows))return hold("SOURCE_GRAPH_CHANGED");
+  baselineSignature(baseRows);
+  const base=baseRows.find(x=>x.id===request.id),current=currentRows.find(x=>x.id===request.id);
+  if(!base||!current||current.status!=="active")return hold("TARGET_NOT_ACTIVE");
+  if(currentRows.some(x=>Object.hasOwn(x,"dependencies")&&(!Array.isArray(x.dependencies)||x.dependencies.some(d=>typeof d!=="string"||!d)||new Set(x.dependencies).size!==x.dependencies.length)))return hold("INVALID_RELATIONS");
+  // 当前bridge候选在同一个已签名当前图内重新生成，不消费此前流出的候选。
+  const snap=x=>({id:x.id,generation:x.generation,importance:x.importance,status:x.status,start:x.plan_start,end:x.plan_end,cutoff:x.hard_deadline});
+  const candidate=bridge(validate,snap(base),snap(current),request,proof.snapshot,authority);
+  if(candidate.state!=="MERGED_CANDIDATE")return candidate;
+  if(candidate.next.status!=="active")return hold("TARGET_NOT_ACTIVE");
+  const rows=currentRows.map(x=>x.id===current.id?{...x,plan_start:candidate.next.start,plan_end:candidate.next.end,hard_deadline:candidate.next.cutoff}:x);
+  const n=rows.find(x=>x.id===current.id);
+  const edges=rows.flatMap(x=>(x.dependencies||[]).map(d=>[d,x.id])).filter(e=>e.includes(n.id));
+  const relevant=new Set([n.id,...edges.flat()]);
+  const exact=x=>profileTime(x)!==null&&Number.isFinite(parseInstant(x));
+  for(const id of relevant){const x=rows.find(y=>y.id===id);if(!x||x.status!=="active"||!exact(x.plan_start)||!exact(x.plan_end)||parseTime(x.plan_start).epochMs>=parseTime(x.plan_end).epochMs)return hold("RELATED_TIME_OR_LIFECYCLE_UNKNOWN");}
+  if(edges.some(([a,b])=>a===b))return hold("SELF_DEPENDENCY");
+  if(n.hard_deadline!==null&&!exact(n.hard_deadline))return hold("CUTOFF_PROFILE_UNKNOWN");
+  if(n.hard_deadline!==null&&parseTime(n.plan_end).epochMs>parseTime(n.hard_deadline).epochMs)return hold("CUTOFF_CONFLICT");
+  if(findings(rows).some(f=>f.ids.includes(n.id)&&f.key.startsWith("dep:")))return hold("DEPENDENCY_CONFLICT_OR_UNKNOWN");
+  return {state:"DEPENDENCY_CANDIDATE",willWrite:false,sourceCAS:false};
+ }catch{return hold("INVALID_GRAPH");}
+}
+export function runGraph(entrySource,html){
+ const entry=entrySource.slice(0,entrySource.indexOf("export function run(")).replaceAll("export function","function");
+ const {validate}=new Function(entry+";return {validate}")();
+ const helpers=frozenGraph(html);
+ // 5P原冻结夹具的独立合成拷贝；显式模拟目标的代际和重要性，不改变原夹具。
+ const rows=JSON.parse(html.match(/<script id="fixture"[^>]*>([\s\S]*?)<\/script>/)[1]).items.map(x=>x.id==="B"?{...x,generation:"g1",importance:"high"}:x);
+ const modify=(xs,id,delta)=>xs.map(x=>x.id===id?{...x,...delta}:x);
+ const snap=x=>({id:x.id,generation:x.generation,importance:x.importance,status:x.status,start:x.plan_start,end:x.plan_end,cutoff:x.hard_deadline});
+ const one=snap(rows.find(x=>x.id==="B")),full={coverageComplete:true,permissionComplete:true,parseClean:true,explicitEmpty:[]},snapshot={base:full,current:full};
+ const proof={completeRows:true,completeIncoming:true,completeOutgoing:true,permissionsComplete:true,relationType:"FS_ZERO_LAG",sourceVersion:"s2",approvedVersion:"s2",snapshot};
+ const q={id:"B",generation:"g1",changed_fields:["start","end"],changes:{start:{op:"set",value:"2027-01-06T10:00+08:00"},end:{op:"set",value:"2027-01-06T11:30+08:00"}}};
+ const bad=modify(rows,"C",{plan_start:"2027-01-06T11:00:00+08:00"});
+ const call=(current=rows,approved=current,p=proof,req=q)=>graphBridge(validate,rows,approved,current,req,p,{},helpers);
+ const tests=[
+ ["原入口单边计划被原子组拒绝",()=>bridge(validate,one,one,{...q,changed_fields:["start"],changes:{start:q.changes.start}},snapshot).reason==="PLAN_ATOMIC_GROUP"],
+ ["将来替换入口若返回残缺精度，拒绝",()=>bridge((base,current)=>({state:"CANDIDATE",base,current,proposal:{...current,start:"2027-01-06T02:00:00.000Z"}}),one,one,{...q,changed_fields:["start"],changes:{start:q.changes.start}},snapshot).reason==="TIME_PRECISION_MISSING"],
+ ["双端分钟精度保留",()=>{const v=bridge(validate,one,one,q,snapshot);return v.precision.start==="minute"&&v.precision.end==="minute";}],
+ ["宽语法+15在兼容入口原偏移拒绝，±14:00合法",()=>parseTime("2027-01-05T13:00:00+15:00")!==null&&profileTime("2027-01-05T13:00:00+15:00")===null&&profileTime("2027-01-05T13:00:00+14:00")!==null&&bridge(validate,one,one,{...q,changes:{start:{op:"set",value:"2027-01-06T17:00:00+15:00"},end:q.changes.end}},snapshot).reason==="TIME_UNVERIFIED"],
+ ["单任务候选未阻止当前后继冲突，图门阻止",()=>bridge(validate,one,one,q,snapshot).state==="MERGED_CANDIDATE"&&call(bad).reason==="DEPENDENCY_CONFLICT_OR_UNKNOWN"],
+ ["正控制仍只生成无写候选",()=>call().state==="DEPENDENCY_CANDIDATE"&&!call().willWrite],
+ ["审批后当前图变化拒绝",()=>call(bad,rows).reason==="SOURCE_GRAPH_CHANGED"],
+ ["关系覆盖不完整拒绝",()=>call(rows,rows,{...proof,completeOutgoing:false}).reason==="DEPENDENCY_COVERAGE_OR_VERSION"],
+ ["第二后继冲突",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T10:30:00+08:00",plan_end:"2027-01-06T13:00:00+08:00",dependencies:["B"]}]).reason==="DEPENDENCY_CONFLICT_OR_UNKNOWN"],
+ ["缺前置关系记录",()=>call(modify(rows,"B",{dependencies:["absent"]})).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
+ ["后继日期级未知",()=>call(modify(rows,"C",{plan_start:"2027-01-06"})).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
+ ];
+ return tests.map(([name,f])=>({name,pass:!!f()}));
+}
+
+const graphTests=runGraph(a,readFileSync(new URL('./GTD-03-projection-v1.html',import.meta.url),'utf8'));
+console.log(JSON.stringify(graphTests,null,2));
+if(graphTests.length!==11||graphTests.some(x=>!x.pass))throw Error('synthetic graph bridge mismatch');
