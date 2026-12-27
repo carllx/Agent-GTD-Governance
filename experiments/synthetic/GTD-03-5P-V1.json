@@ -1,0 +1,250 @@
+{
+  "fixture_id": "GTD-03-5P-V1",
+  "synthetic": true,
+  "version": 1,
+  "as_of": "2027-01-05T09:00:00+08:00",
+  "timezone": "Asia/Shanghai",
+  "说明": "虚构数据，不映射真实个人账户。48h 紧迫性阈值仅供可比试验，不代表科学最优或已批准规则。保留独立硬截止、计划日期、人工重要性。实际操作账户、连接应用、导入或创建私有工作区前须另获用户许可。",
+  "trial_urgency_threshold_hours": 48,
+  "items": [
+    {
+      "id": "P1",
+      "kind": "project",
+      "title": "虚构展册",
+      "parent_id": null,
+      "importance": "high",
+      "status": "active",
+      "plan_start": "2027-01-05",
+      "plan_end": "2027-01-07",
+      "hard_deadline": "2027-01-07T12:00:00+08:00"
+    },
+    {
+      "id": "P1S",
+      "kind": "subproject",
+      "title": "印前",
+      "parent_id": "P1",
+      "status": "active",
+      "plan_start": "2027-01-05",
+      "plan_end": "2027-01-06",
+      "hard_deadline": null
+    },
+    {
+      "id": "A",
+      "kind": "task",
+      "title": "文字校对",
+      "parent_id": "P1S",
+      "status": "completed",
+      "plan_start": "2027-01-04",
+      "plan_end": "2027-01-04",
+      "hard_deadline": null
+    },
+    {
+      "id": "B",
+      "kind": "task",
+      "title": "图版定稿",
+      "parent_id": "P1S",
+      "status": "active",
+      "plan_start": "2027-01-05T13:00:00+08:00",
+      "plan_end": "2027-01-05T15:00:00+08:00",
+      "hard_deadline": "2027-01-06T12:00:00+08:00"
+    },
+    {
+      "id": "B1",
+      "kind": "subtask",
+      "title": "核尺寸",
+      "parent_id": "B",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "P1V",
+      "kind": "task",
+      "title": "确认版本",
+      "parent_id": "P1",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "P2",
+      "kind": "project",
+      "title": "示例活动物料",
+      "parent_id": null,
+      "importance": "low",
+      "status": "active",
+      "plan_start": "2027-01-06",
+      "plan_end": "2027-01-06",
+      "hard_deadline": "2027-01-06T18:00:00+08:00"
+    },
+    {
+      "id": "C",
+      "kind": "task",
+      "title": "送印",
+      "parent_id": "P2",
+      "status": "active",
+      "plan_start": "2027-01-06T13:00:00+08:00",
+      "plan_end": "2027-01-06T15:00:00+08:00",
+      "hard_deadline": "2027-01-06T18:00:00+08:00",
+      "dependencies": [
+        "B"
+      ]
+    },
+    {
+      "id": "P3",
+      "kind": "project",
+      "title": "虚构长期研究",
+      "parent_id": null,
+      "importance": "high",
+      "status": "active",
+      "plan_start": "2027-01-12",
+      "plan_end": "2027-01-20",
+      "hard_deadline": "2027-01-30"
+    },
+    {
+      "id": "D",
+      "kind": "task",
+      "title": "查资料",
+      "parent_id": "P3",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "D2",
+      "kind": "task",
+      "title": "确认方案",
+      "parent_id": "P3",
+      "status": "active",
+      "plan_start": "2027-01-19",
+      "plan_end": "2027-01-20",
+      "hard_deadline": null,
+      "dependencies": [
+        "D"
+      ]
+    },
+    {
+      "id": "P4",
+      "kind": "project",
+      "title": "示例例行维护",
+      "parent_id": null,
+      "importance": "low",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "E",
+      "kind": "task",
+      "title": "每周归档",
+      "parent_id": "P4",
+      "status": "active",
+      "recurrence": "weekly_tuesday",
+      "occurrence_id": "E@2027-01-05",
+      "history": [
+        {
+          "occurrence_id": "E@2026-12-29",
+          "status": "completed"
+        }
+      ],
+      "plan_start": "2027-01-05",
+      "plan_end": "2027-01-05",
+      "hard_deadline": null
+    },
+    {
+      "id": "P5",
+      "kind": "project",
+      "title": "示例紧急交付",
+      "parent_id": null,
+      "importance": "high",
+      "status": "active",
+      "plan_start": "2027-01-05T09:00:00+08:00",
+      "plan_end": "2027-01-05T10:30:00+08:00",
+      "hard_deadline": "2027-01-05T11:00:00+08:00",
+      "effective_urgency": "urgent",
+      "last_agent_applied": "urgent",
+      "override_lock": false
+    },
+    {
+      "id": "F",
+      "kind": "task",
+      "title": "提交样稿",
+      "parent_id": "P5",
+      "status": "active",
+      "plan_start": "2027-01-05T09:00:00+08:00",
+      "plan_end": "2027-01-05T10:30:00+08:00",
+      "hard_deadline": "2027-01-05T11:00:00+08:00"
+    },
+    {
+      "id": "P5V",
+      "kind": "task",
+      "title": "确认版本",
+      "parent_id": "P5",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    }
+  ],
+  "checks": [
+    {
+      "id": "W1",
+      "操作": "分别拖项目 P1、子项目 P1S 或任务 B 的人定重要性。",
+      "期望": "真实同一ID，能分层显示与拖拽；只产生授权字段变化，不批量覆盖子项；不支持项目对象则标明确缺口。"
+    },
+    {
+      "id": "W2",
+      "操作": "P5 客观截止只剩2h，人工拖入不紧急；Agent下一轮审查。再测试同值显式锁、截止变化和明确解锁。",
+      "期望": "显示客观紧迫和当前人工值、漂移标记；真实逾期不能隐藏。仅告警/建议，不静默解除覆盖；无需付费自动化的实际能力另验。"
+    },
+    {
+      "id": "W3",
+      "操作": "将父甘特条 P1 移至 1月8日，再试 B 独立移动至1月6日16:00。",
+      "期望": "父操作先列影响叶子，完成 A 不变，硬截止及 C 跨项目依赖冲突明确；不暗改硬截止、不自动级联。若原生不支持预览只能禁止或标不满足。"
+    },
+    {
+      "id": "W4",
+      "操作": "从看板改 B 状态，并在列表/甘特/四象限回读。",
+      "期望": "同一ID，无重复任务或日历事件；项目与任务层级可过滤和切换。"
+    },
+    {
+      "id": "W5",
+      "操作": "复查 E 当前发生期及历史。P1V/P5V同名。",
+      "期望": "不复用上一期完成；同名不同ID不合并，未知未归档状态不脑补。"
+    },
+    {
+      "id": "W6",
+      "操作": "分别由 Dot 和 Gemini 在同一获批的隔离样板中读取完整范围、提出并仅在另获指定授权后改一个虚构字段，再回读；人工同时操作则检测差异。",
+      "期望": "明确真实运行、分页/覆盖、前后字段、权限、工具和触发方式；未知/不完整/并发不确定停止，不能宣称 CAS。"
+    },
+    {
+      "id": "W7",
+      "操作": "记录一次日常录入、状态变更、周回顾的点击/时长、工具数、额外费用和同步维护。",
+      "期望": "单一任务项目工作台，现有日历仅在必要时保留；无重复录入或跨产品拼栈；费用/体验实际未测前标未知。"
+    }
+  ],
+  "evidence_schema": {
+    "status": [
+      "PASS",
+      "PARTIAL",
+      "FAIL",
+      "UNKNOWN"
+    ],
+    "required": [
+      "产品及版本/套餐",
+      "实际操作时间",
+      "前后截图或录屏",
+      "原对象ID",
+      "实际字段差异",
+      "实际读回",
+      "是否要求授权",
+      "日常工具数",
+      "额外费用与维护",
+      "未验证项"
+    ]
+  }
+}

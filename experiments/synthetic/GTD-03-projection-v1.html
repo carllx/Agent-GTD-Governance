@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>GTD-03 单源投影 · 合成原型</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#17252a;background:#f4f6f8}*{box-sizing:border-box}body{margin:0;padding:22px}main{max-width:1250px;margin:auto}h1{font-size:25px;margin:0}h2{font-size:18px}header{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;flex-wrap:wrap}small,.mute{color:#53646f}button,input,select{font:inherit}button{border:1px solid #aab9c8;background:white;padding:6px 9px;border-radius:7px;cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible{outline:3px solid #2563eb}nav{display:flex;gap:8px;margin:18px 0}.active{background:#173f59;color:white}section[hidden]{display:none}.matrix{display:grid;grid-template-columns:1fr 1fr;gap:12px}.quad{border:1px solid #c4d2da;background:#e9f1f4;border-radius:12px;padding:10px;min-height:145px}.quad:nth-child(1){background:#fff0ef}.quad:nth-child(2){background:#e7f1ff}.quad:nth-child(3){background:#fff6da}.quad:nth-child(4){background:#e9f3e8}.quad h3{margin:0 0 5px;font-size:16px}.card{border:1px solid #c5d0d7;background:white;border-radius:9px;padding:9px;margin:6px 0;box-shadow:0 2px 5px #0001;cursor:grab;line-height:1.3}.card strong{display:block}.card small{display:block}.card .tools{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}.card .tools button{font-size:12px;padding:4px 7px}.red{background:#ffe8e7;color:#a40017;display:block;margin:4px 0;padding:4px 6px;border-radius:4px;font-weight:650}.unknown{border:1px dashed #9dabb4;padding:10px;margin-top:12px;border-radius:9px}.unknown .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:7px}.notice{padding:9px;background:#fff9e8;border:1px solid #ddd4b7;border-radius:8px}.dragover{outline:3px solid #2563eb}.timeline{overflow:auto;background:white;border-radius:8px;padding:6px}.row{display:grid;grid-template-columns:185px repeat(27,34px);min-width:1103px;align-items:stretch;position:relative;min-height:37px;border-bottom:1px solid #e5e9ec}.row>*{grid-row:1}.name{grid-column:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;align-self:center;padding-right:4px}.day{font-size:11px;text-align:center;padding-top:7px;color:#607482;border-right:1px solid #f0f2f3}.bar{align-self:center;font-size:12px;white-space:nowrap;overflow:hidden;min-height:29px;background:#c7e4f6;cursor:grab;z-index:2;text-align:left;min-width:25px;padding:3px}.bar.completed{background:#e3e3e3;cursor:default}.endday{background:#ffe5e3}.row .bar:hover{z-index:3}.row .bar:focus{z-index:4}.audit pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#e9eff0;padding:8px;max-height:240px;overflow:auto;font-size:12px}.audit{margin-top:15px}dialog{border:1px solid #859aa8;border-radius:13px;max-width:760px;width:94%;padding:16px;max-height:90vh;overflow:auto}dialog::backdrop{background:#17252a80}#changes li,#issues li{margin:4px 0}.hard{color:#a40017;font-weight:700}.warning{color:#744900}.buttons{display:flex;justify-content:flex-end;gap:8px}.log{font-size:13px;margin-top:10px;min-height:20px}.board{display:grid;grid-template-columns:1fr 1fr;gap:12px}.scope{display:block;margin-top:8px}@media(max-width:700px){body{padding:8px}.matrix{gap:5px}.card{padding:5px}.quad{padding:5px}.card .tools button{font-size:11px}.quad h3{font-size:12px}}
+</style>
+<main>
+<header><div><h1>GTD-03 · 单源投影</h1><p>固定虚构夹具｜2027-01-05 09:00 +08:00｜无账号、无网络、无保存</p><small>48 小时阈值仅合成约定；日级计划时刻未知，日级硬截止按当日结束解释。工作时区固定 Asia/Shanghai（本夹具 +08:00），源时间戳偏移只是时刻表示；其它 IANA 时区、DST 适配未验证并禁止在本小样排期。</small></div><div><button id="selftest">运行逻辑自检</button> <button id="reset">恢复原夹具</button></div></header>
+<p class="notice">这是合成交互小样，不是连接到 Notion/Todoist 的成品。所有操作只改变当前页面内存。拖拽用桌面浏览器的原生 HTML Drag and Drop；备用按钮可键盘操作。手机触控、甘特缩放/resize、日期时钟进阶、真正多 Agent 并发、同步/提醒未验证。</p>
+<nav aria-label="视图"><button data-view="projects" class="active">项目四象限</button><button data-view="tasks">任务四象限</button><button data-view="timeline">安全甘特</button><button data-view="board">状态看板</button></nav>
+<section id="projects"><h2>纵轴：上＝重要／下＝不重要；横轴：左＝紧急／右＝不紧急</h2><div class="matrix"></div><div class="unknown"></div></section>
+<section id="tasks" hidden><h2>纵轴：上＝重要／下＝不重要；横轴：左＝紧急／右＝不紧急</h2><div class="matrix"></div><div class="unknown"></div></section>
+<section id="timeline" hidden><p>把计划条拖至 Jan 4–30 日列，或点条输入新起点。拖动按抓取日与起点的日差保持偏移；同一行落点有效。默认只移本项；可明确选择递归平移。预览列出已完成项、不排期项和跨项目后续依赖。硬截止从不修改。日期网格为日尺度，精确时刻与时长以预览为准；未排期项另列，日级条只移动整日。</p><div class="timeline" id="rows"></div><p id="unscheduled"></p><h3>当前冲突 / 不确定（基线）</h3><ul id="baseline"></ul></section>
+<section id="board" hidden><div class="board" id="boardCols"></div></section>
+<div class="log" id="log" role="status" aria-live="polite">已载入固定夹具。</div>
+<details class="audit"><summary>读取当前同源记录及最近操作（合成）</summary><pre id="snapshot"></pre></details>
+<details class="audit" id="testReport" hidden><summary>逻辑自检结果（不是浏览器验收）</summary><pre id="testOutput"></pre></details>
+<dialog id="modal" aria-labelledby="modalTitle"><h2 id="modalTitle">写入前预览</h2><label>新起点 <input id="newstart"></label><label id="scopeWrap" class="scope">作用域 <select id="scope"><option value="single">只移动本项（默认）</option><option value="cascade">递归平移已排期未完成后代</option></select></label><p>硬截止不会改变。日期级末日无法推定具体时刻时，显示不确定。</p><h3>受影响对象</h3><ul id="changes"></ul><h3>冲突与不确定</h3><ul id="issues"></ul><label id="ackWrap" hidden><input type="checkbox" id="ack">我已核对并接受本次新增／恶化的日期粒度或父计划范围偏差；这不是 Agent 自动确认。</label><div class="buttons"><button id="cancel">取消（不写入）</button><button id="apply">确认计划变更</button></div></dialog>
+</main>
+<script id="fixture" type="application/json">{
+  "fixture_id": "GTD-03-5P-V1",
+  "synthetic": true,
+  "version": 1,
+  "as_of": "2027-01-05T09:00:00+08:00",
+  "timezone": "Asia/Shanghai",
+  "说明": "虚构数据，不映射真实个人账户。48h 紧迫性阈值仅供可比试验，不代表科学最优或已批准规则。保留独立硬截止、计划日期、人工重要性。实际操作账户、连接应用、导入或创建私有工作区前须另获用户许可。",
+  "trial_urgency_threshold_hours": 48,
+  "items": [
+    {
+      "id": "P1",
+      "kind": "project",
+      "title": "虚构展册",
+      "parent_id": null,
+      "importance": "high",
+      "status": "active",
+      "plan_start": "2027-01-05",
+      "plan_end": "2027-01-07",
+      "hard_deadline": "2027-01-07T12:00:00+08:00"
+    },
+    {
+      "id": "P1S",
+      "kind": "subproject",
+      "title": "印前",
+      "parent_id": "P1",
+      "status": "active",
+      "plan_start": "2027-01-05",
+      "plan_end": "2027-01-06",
+      "hard_deadline": null
+    },
+    {
+      "id": "A",
+      "kind": "task",
+      "title": "文字校对",
+      "parent_id": "P1S",
+      "status": "completed",
+      "plan_start": "2027-01-04",
+      "plan_end": "2027-01-04",
+      "hard_deadline": null
+    },
+    {
+      "id": "B",
+      "kind": "task",
+      "title": "图版定稿",
+      "parent_id": "P1S",
+      "status": "active",
+      "plan_start": "2027-01-05T13:00:00+08:00",
+      "plan_end": "2027-01-05T15:00:00+08:00",
+      "hard_deadline": "2027-01-06T12:00:00+08:00"
+    },
+    {
+      "id": "B1",
+      "kind": "subtask",
+      "title": "核尺寸",
+      "parent_id": "B",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "P1V",
+      "kind": "task",
+      "title": "确认版本",
+      "parent_id": "P1",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "P2",
+      "kind": "project",
+      "title": "示例活动物料",
+      "parent_id": null,
+      "importance": "low",
+      "status": "active",
+      "plan_start": "2027-01-06",
+      "plan_end": "2027-01-06",
+      "hard_deadline": "2027-01-06T18:00:00+08:00"
+    },
+    {
+      "id": "C",
+      "kind": "task",
+      "title": "送印",
+      "parent_id": "P2",
+      "status": "active",
+      "plan_start": "2027-01-06T13:00:00+08:00",
+      "plan_end": "2027-01-06T15:00:00+08:00",
+      "hard_deadline": "2027-01-06T18:00:00+08:00",
+      "dependencies": [
+        "B"
+      ]
+    },
+    {
+      "id": "P3",
+      "kind": "project",
+      "title": "虚构长期研究",
+      "parent_id": null,
+      "importance": "high",
+      "status": "active",
+      "plan_start": "2027-01-12",
+      "plan_end": "2027-01-20",
+      "hard_deadline": "2027-01-30"
+    },
+    {
+      "id": "D",
+      "kind": "task",
+      "title": "查资料",
+      "parent_id": "P3",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "D2",
+      "kind": "task",
+      "title": "确认方案",
+      "parent_id": "P3",
+      "status": "active",
+      "plan_start": "2027-01-19",
+      "plan_end": "2027-01-20",
+      "hard_deadline": null,
+      "dependencies": [
+        "D"
+      ]
+    },
+    {
+      "id": "P4",
+      "kind": "project",
+      "title": "示例例行维护",
+      "parent_id": null,
+      "importance": "low",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    },
+    {
+      "id": "E",
+      "kind": "task",
+      "title": "每周归档",
+      "parent_id": "P4",
+      "status": "active",
+      "recurrence": "weekly_tuesday",
+      "occurrence_id": "E@2027-01-05",
+      "history": [
+        {
+          "occurrence_id": "E@2026-12-29",
+          "status": "completed"
+        }
+      ],
+      "plan_start": "2027-01-05",
+      "plan_end": "2027-01-05",
+      "hard_deadline": null
+    },
+    {
+      "id": "P5",
+      "kind": "project",
+      "title": "示例紧急交付",
+      "parent_id": null,
+      "importance": "high",
+      "status": "active",
+      "plan_start": "2027-01-05T09:00:00+08:00",
+      "plan_end": "2027-01-05T10:30:00+08:00",
+      "hard_deadline": "2027-01-05T11:00:00+08:00",
+      "effective_urgency": "urgent",
+      "last_agent_applied": "urgent",
+      "override_lock": false
+    },
+    {
+      "id": "F",
+      "kind": "task",
+      "title": "提交样稿",
+      "parent_id": "P5",
+      "status": "active",
+      "plan_start": "2027-01-05T09:00:00+08:00",
+      "plan_end": "2027-01-05T10:30:00+08:00",
+      "hard_deadline": "2027-01-05T11:00:00+08:00"
+    },
+    {
+      "id": "P5V",
+      "kind": "task",
+      "title": "确认版本",
+      "parent_id": "P5",
+      "status": "active",
+      "plan_start": null,
+      "plan_end": null,
+      "hard_deadline": null
+    }
+  ],
+  "checks": [
+    {
+      "id": "W1",
+      "操作": "分别拖项目 P1、子项目 P1S 或任务 B 的人定重要性。",
+      "期望": "真实同一ID，能分层显示与拖拽；只产生授权字段变化，不批量覆盖子项；不支持项目对象则标明确缺口。"
+    },
+    {
+      "id": "W2",
+      "操作": "P5 客观截止只剩2h，人工拖入不紧急；Agent下一轮审查。再测试同值显式锁、截止变化和明确解锁。",
+      "期望": "显示客观紧迫和当前人工值、漂移标记；真实逾期不能隐藏。仅告警/建议，不静默解除覆盖；无需付费自动化的实际能力另验。"
+    },
+    {
+      "id": "W3",
+      "操作": "将父甘特条 P1 移至 1月8日，再试 B 独立移动至1月6日16:00。",
+      "期望": "父操作先列影响叶子，完成 A 不变，硬截止及 C 跨项目依赖冲突明确；不暗改硬截止、不自动级联。若原生不支持预览只能禁止或标不满足。"
+    },
+    {
+      "id": "W4",
+      "操作": "从看板改 B 状态，并在列表/甘特/四象限回读。",
+      "期望": "同一ID，无重复任务或日历事件；项目与任务层级可过滤和切换。"
+    },
+    {
+      "id": "W5",
+      "操作": "复查 E 当前发生期及历史。P1V/P5V同名。",
+      "期望": "不复用上一期完成；同名不同ID不合并，未知未归档状态不脑补。"
+    },
+    {
+      "id": "W6",
+      "操作": "分别由 Dot 和 Gemini 在同一获批的隔离样板中读取完整范围、提出并仅在另获指定授权后改一个虚构字段，再回读；人工同时操作则检测差异。",
+      "期望": "明确真实运行、分页/覆盖、前后字段、权限、工具和触发方式；未知/不完整/并发不确定停止，不能宣称 CAS。"
+    },
+    {
+      "id": "W7",
+      "操作": "记录一次日常录入、状态变更、周回顾的点击/时长、工具数、额外费用和同步维护。",
+      "期望": "单一任务项目工作台，现有日历仅在必要时保留；无重复录入或跨产品拼栈；费用/体验实际未测前标未知。"
+    }
+  ],
+  "evidence_schema": {
+    "status": [
+      "PASS",
+      "PARTIAL",
+      "FAIL",
+      "UNKNOWN"
+    ],
+    "required": [
+      "产品及版本/套餐",
+      "实际操作时间",
+      "前后截图或录屏",
+      "原对象ID",
+      "实际字段差异",
+      "实际读回",
+      "是否要求授权",
+      "日常工具数",
+      "额外费用与维护",
+      "未验证项"
+    ]
+  }
+}
+</script>
+<script>
+'use strict';
+const fixture=JSON.parse(document.getElementById('fixture').textContent);
+const copy=x=>JSON.parse(JSON.stringify(x));
+let items=copy(fixture.items),view='projects',rev=0,current=null,proposal=null,drag=null;
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const by=(id,list=items)=>list.find(x=>x.id===id);
+const dateOnly=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s);
+const timed=s=>s&&!dateOnly(s);
+// 仅固定的合成工作时区契约；RFC3339 偏移表示时刻，不从它推断用户时区。
+const WORK_ZONE='Asia/Shanghai',WORK_OFFSET='+08:00',WORK_OFFSET_MS=8*3600000,dayms=86400000;
+const zoneSupported=z=>z===WORK_ZONE&&fixture.timezone===WORK_ZONE;
+function parseInstant(s){
+ if(typeof s!=='string')return NaN;
+ const m=/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.exec(s);if(!m)return NaN;
+ const offset=m[4],hh=offset==='Z'?0:Number(offset.slice(1,3)),mm=offset==='Z'?0:Number(offset.slice(4,6));
+ if(hh>14||mm>=60||(hh===14&&mm!==0))return NaN;
+ const offsetMs=(offset[0]==='-'?-1:1)*(hh*60+mm)*60000,ms=Date.parse(s);
+ if(!Number.isFinite(ms))return NaN;
+ const sourceLocal=new Date(ms+offsetMs).toISOString(),expect=m[1]+':'+(m[2]||'00')+(m[3]||'.0').padEnd(4,'0');
+ return sourceLocal.slice(0,23)===expect?ms:NaN
+}
+const local=ms=>new Date(ms+WORK_OFFSET_MS).toISOString();
+function parseWorkStart(s){
+ if(typeof s!=='string'||!zoneSupported(fixture.timezone))return NaN;
+ const plain=dateOnly(s);
+ if(plain?!/^\d{4}-\d{2}-\d{2}$/.test(s):!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s))return NaN;
+ const ms=parseInstant((plain?s+'T00:00:00':s)+WORK_OFFSET);
+ return Number.isFinite(ms)&&local(ms).slice(0,s.length)===s?ms:NaN
+}
+const lo=s=>s==null?null:dateOnly(s)?parseWorkStart(s):parseInstant(s);
+const hi=s=>dateOnly(s)?lo(s)+dayms-1:lo(s);
+const asof=parseInstant(fixture.as_of);
+const fmt=(ms,date=false)=>local(ms).slice(0,date?10:19)+(date?'':WORK_OFFSET);
+function shift(s,d){
+ if(s==null||d===0)return s;
+ const ms=lo(s)+d;if(dateOnly(s))return fmt(ms,true);
+ const offset=s.match(/(Z|[+-]\d{2}:\d{2})$/)[0],hh=offset==='Z'?0:Number(offset.slice(1,3)),mm=offset==='Z'?0:Number(offset.slice(4,6)),offsetMs=(offset[0]==='-'?-1:1)*(hh*60+mm)*60000;
+ const iso=new Date(ms+offsetMs).toISOString();
+ // 保留存储时刻原偏移表示（包含 Z）；工作区输入仍按 +08 解析。
+ const fraction=iso.slice(19,23),precision=fraction!=='.000'||s.includes('.')?23:19;
+ return iso.slice(0,precision)+offset
+}
+const deadline=x=>hi(x.hard_deadline);
+const objective=x=>!Number.isFinite(deadline(x))||!Number.isFinite(asof)?'unknown':deadline(x)-asof<=fixture.trial_urgency_threshold_hours*3600000?'urgent':'not_urgent';
+const effective=x=>x.override_lock&&['urgent','not_urgent'].includes(x.effective_urgency)?x.effective_urgency:objective(x);
+const name=x=>({high:'重要',low:'不重要',urgent:'紧急',not_urgent:'不紧急',unknown:'未评估'}[x]||'未评估');
+const kind=x=>({project:'项目',subproject:'子项目',task:'任务',subtask:'子任务'}[x]);
+const red=x=>Number.isFinite(deadline(x))&&Number.isFinite(asof)&&x.status!=='completed'&&deadline(x)-asof<=2*3600000;
+const project=x=>x.kind==='project'||x.kind==='subproject';
+const pair=x=>[x.importance||'unknown',effective(x)];
+const brief=x=>x.id+' · '+x.title;
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// 规范化完整 JSON 树，不白名单业务字段：对象键序无关，普通数组顺序有意义。
+// 显式 null、false、空串与缺字段不同；非 JSON 值拒绝，而非误删。
+function canonicalTree(v){
+ if(v===null||typeof v==='string'||typeof v==='boolean'||Number.isFinite(v))return ['scalar',v];
+ if(Array.isArray(v)){if(Object.keys(v).length!==v.length||Array.from({length:v.length},(_,i)=>i).some(i=>!Object.hasOwn(v,i)))throw Error('稀疏或非 JSON 数组');return ['array',v.map(canonicalTree)]}
+ if(v&&typeof v==='object'&&(Object.getPrototypeOf(v)===Object.prototype||Object.getPrototypeOf(v)===null))return ['object',Object.keys(v).sort().map(k=>[k,canonicalTree(v[k])])];
+ throw Error('非 JSON 值，拒绝签名')
+}
+function orderedRows(list){
+ if(!Array.isArray(list)||list.some(x=>!x||typeof x.id!=='string'||!x.id)||new Set(list.map(x=>x.id)).size!==list.length)throw Error('对象ID缺失/重复');
+ return [...list].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
+}
+function baselineSignature(list){return JSON.stringify(canonicalTree(orderedRows(list)))}
+function proposalSignature(p){if(!p||typeof p!=='object'||!Array.isArray(p.next))throw Error('非法计划预览');return JSON.stringify(canonicalTree({...p,next:orderedRows(p.next)}))}
+function validTimes(list){return Number.isFinite(asof)&&list.every(x=>['plan_start','plan_end','hard_deadline'].every(k=>x[k]==null||Number.isFinite(lo(x[k]))))}
+
+function event(s){$('log').textContent=s+' ｜修订 '+rev}
+function classification(x,i,u){
+ if(!x||x.status==='completed'||!['high','low'].includes(i)||!['urgent','not_urgent'].includes(u))return x;
+ const y=copy(x),oldU=effective(x);if(y.importance!==i)y.importance=i;if(u!==oldU){y.effective_urgency=u;y.override_lock=true}return y
+}
+function lockChange(x,on){
+ if(!x||x.status==='completed'||(on&&effective(x)==='unknown'))return x;
+ const y=copy(x);if(on){y.effective_urgency=effective(x);y.override_lock=true}else{y.override_lock=false;delete y.effective_urgency}return y
+}
+function classify(id,i,u){const x=by(id);const y=classification(x,i,u);if(x&&!same(x,y)){items[items.indexOf(x)]=y;rev++;event('分区：'+id+'，仅改 '+Object.keys(y).filter(k=>!same(x[k],y[k])).join(' / '))}else event('同值拖放未写入；需要同值锁定请用明确按钮');render()}
+function lock(id,on){const x=by(id);const y=lockChange(x,on);if(x&&!same(x,y)){items[items.indexOf(x)]=y;rev++;event(id+(on?' 明确锁定紧急性':' 解除锁定，恢复派生'))}else if(on&&x&&effective(x)==='unknown')event('未知紧急性不能同值锁定，请先明确分类');render()}
+const quadrants=[['high','urgent','① 重要 · 紧急'],['high','not_urgent','② 重要 · 不紧急'],['low','urgent','③ 不重要 · 紧急'],['low','not_urgent','④ 不重要 · 不紧急']];
+function setDrag(e,type,id,grabDays=0){drag={type,id,grabDays};e.dataTransfer.setData('text/plain',type+':'+id+':'+grabDays);e.dataTransfer.effectAllowed='move'}
+function getDrag(e,type){const v=e.dataTransfer.getData('text/plain').split(':');return v[0]===type?v[1]:drag?.type===type?drag.id:null}
+document.addEventListener('dragend',()=>{if(drag?.type==='time')event('未落在本行有效日期，未预览、未写入');drag=null;document.querySelectorAll('.dragover').forEach(el=>el.classList.remove('dragover'))});
+function dropzone(el,type,fn){el.addEventListener('dragover',e=>{if(drag?.type===type){e.preventDefault();e.dataTransfer.dropEffect='move';el.classList.add('dragover')}});el.addEventListener('dragleave',()=>el.classList.remove('dragover'));el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('dragover');const id=getDrag(e,type);drag=null;if(id)fn(id,e)})}
+function card(x){
+ const el=document.createElement('article');el.className='card';el.dataset.id=x.id;el.draggable=x.status!=='completed';el.addEventListener('dragstart',e=>setDrag(e,'quad',x.id));
+ el.innerHTML='<strong>'+esc(brief(x))+'</strong><small>'+kind(x.kind)+(x.parent_id?' · 父 '+esc(x.parent_id):'')+' · '+(x.status==='completed'?'已完成':'进行中')+'</small><small>重要性：'+name(x.importance)+' · 紧急性：'+name(effective(x))+' · 客观：'+name(objective(x))+(x.override_lock?' · 人工锁定':'')+(x.override_lock&&objective(x)!==effective(x)?' · 覆盖偏差':'')+'</small><small>硬截止：'+esc(x.hard_deadline||'未知')+'</small>'+(red(x)?'<span class="red">客观红警：'+(deadline(x)<asof?'已逾期':'硬截止 ≤ 2h')+'，人工覆盖不隐藏</span>':'');
+ if(x.status!=='completed'){
+  const tools=document.createElement('div');tools.className='tools';quadrants.forEach(([i,u,l])=>{const b=document.createElement('button');b.textContent=l.slice(0,1);b.setAttribute('aria-label',x.id+' 移到 '+l);b.title=l;b.onclick=()=>classify(x.id,i,u);tools.append(b)});
+  const b=document.createElement('button');b.textContent=x.override_lock?'解锁':'同值锁定';b.onclick=()=>lock(x.id,!x.override_lock);tools.append(b);el.append(tools)
+ }return el
+}
+function drawMatrix(v){
+ const section=$(v),matrix=section.querySelector('.matrix'),unknown=section.querySelector('.unknown');
+ matrix.replaceChildren();const list=items.filter(x=>(v==='projects'?project(x):!project(x))&&x.status!=='completed');
+ for(const [i,u,l] of quadrants){const q=document.createElement('div');q.className='quad';q.dataset.quadrant=i+'-'+u;q.setAttribute('aria-label',l);q.innerHTML='<h3>'+l+'</h3>';list.filter(x=>pair(x)[0]===i&&pair(x)[1]===u).forEach(x=>q.append(card(x)));dropzone(q,'quad',id=>{const x=by(id);if(x&&(v==='projects'?project(x):!project(x)))classify(id,i,u)});matrix.append(q)}
+ unknown.innerHTML='<h3>未评估 / 信息不足（不默认低）</h3><div class="cards"></div>';list.filter(x=>!['high','low'].includes(x.importance)||effective(x)==='unknown').forEach(x=>unknown.querySelector('.cards').append(card(x)))
+}
+function findings(list){
+ const out=[];const add=(key,severity,ids,text,excess=0,missing=false,metrics={})=>out.push({key,severity,ids,text,excess,missing,...metrics});
+ for(const x of list){
+  if(x.status==='completed')continue;
+  const end=x.plan_end||x.plan_start,limit=deadline(x);
+  // 父计划只是范围，不是硬截止；新增或恶化的偏差要求明确人工确认。
+  const parent=x.parent_id?by(x.parent_id,list):null;
+  if(parent?.plan_start&&x.plan_start){
+   const pe=parent.plan_end||parent.plan_start,ce=x.plan_end||x.plan_start;
+   const early=Math.max(0,lo(parent.plan_start)-lo(x.plan_start));
+   const late=Math.max(0,hi(ce)-hi(pe));
+   if(early||late){const definite=hi(x.plan_start)<lo(parent.plan_start)||lo(ce)>hi(pe);add('parent:'+parent.id+':'+x.id,1,[parent.id,x.id],x.id+' 子计划'+(definite?'超出':'可能超出')+'父 '+parent.id+' 的计划范围（不等同硬截止；'+(definite?'确定偏差':'日级/时刻粒度不确定')+'）',Math.max(early,late),false,{early,late,definite})}
+  }
+  if(end&&limit!=null){
+   if(lo(end)>limit)add('deadline:'+x.id,2,[x.id],x.id+' 计划结束确定超硬截止 '+x.hard_deadline,lo(end)-limit);
+   else if(hi(end)>limit)add('deadline:'+x.id,1,[x.id],x.id+' 日期级计划末日与精确截止同日，时刻不确定')
+  }
+  for(const dep of x.dependencies||[]){
+   const p=by(dep,list);
+   if(!p){add('dep:'+dep+':'+x.id,1,[dep,x.id],dep+' → '+x.id+' 前置ID缺失，依赖无法判断',0,true);continue}
+   if(p.status==='completed')continue;
+   const pe=p.plan_end||p.plan_start,cs=x.plan_start;
+   if(!pe||!cs)add('dep:'+dep+':'+x.id,1,[dep,x.id],dep+' → '+x.id+' 缺计划，依赖无法判断',0,true);
+   else if(lo(pe)>hi(cs))add('dep:'+dep+':'+x.id,2,[dep,x.id],dep+' → '+x.id+' 前置结束晚于后续开始（含跨项目）',lo(pe)-hi(cs));
+   else if(hi(pe)>lo(cs))add('dep:'+dep+':'+x.id,1,[dep,x.id],dep+' → '+x.id+' 日期粒度不足，可能重叠')
+  }
+ }return out
+}
+function descend(id,list=items){
+ let result=[],queue=[id],seen=new Set([id]);while(queue.length){const parent=queue.shift();for(const x of list.filter(x=>x.parent_id===parent)){if(seen.has(x.id))continue;seen.add(x.id);result.push(x);queue.push(x.id)}}return result
+}
+function compute(id,newStart,scope='single',list=items,zone=fixture.timezone){
+ if(!zoneSupported(zone))return null;
+ let signature;try{signature=baselineSignature(list);list=orderedRows(list)}catch(e){return null}
+ if(!validTimes(list))return null;
+ const x=by(id,list);if(!x||!x.plan_start||x.status==='completed'||!['single','cascade'].includes(scope)||typeof newStart!=='string')return null;
+ if(dateOnly(x.plan_start)!==dateOnly(newStart))return null;
+ const startMs=parseWorkStart(newStart),delta=startMs-lo(x.plan_start);
+ if(!Number.isFinite(delta))return null;
+ const basis={baselineSignature:signature,id,newStart,scope,timezone:zone};
+ const next=copy(list),children=descend(id,list),targets=[x,...(scope==='cascade'?children:[])],changed=[],details=[];
+ if(scope==='single')for(const t of children)details.push(t.id+' · '+(t.status==='completed'?'已完成':!t.plan_start?'未排期':'子项')+'，本次只动选中项，不动');
+ for(const t of targets){
+  const y=by(t.id,next);
+  if(t.status==='completed'){details.push(t.id+' · 已完成，不动');continue}
+  if(!t.plan_start){details.push(t.id+' · 未排期，不猜测、不动');continue}
+  if((dateOnly(t.plan_start)||dateOnly(t.plan_end))&&delta%dayms!==0){details.push(t.id+' · 日期级条无法接受小时移动，不动');return {...basis,next,details,issues:[{severity:2,text:t.id+' 粒度不匹配，不能整组安全移动',blocked:true}],changed,blocked:true,ackRequired:false}}
+  y.plan_start=shift(t.plan_start,delta);if(t.plan_end)y.plan_end=shift(t.plan_end,delta);
+  if(!same(t,y)){changed.push(t.id);details.push(t.id+' · '+t.plan_start+' → '+y.plan_start+'；结束 '+(t.plan_end||'未知')+' → '+(y.plan_end||'未知'))}else details.push(t.id+' · 无变化')
+ }
+ const cs=new Set(changed),inside=new Set([id,...children.map(c=>c.id)]),before=findings(list),after=findings(next),old=new Map(before.map(f=>[f.key,f]));
+ for(const z of list){if((z.dependencies||[]).some(d=>inside.has(d))&&!inside.has(z.id))details.push(z.id+' · 下游'+((z.dependencies||[]).some(d=>cs.has(d))?'计划受影响':'前置计划未平移')+'，跨项目后续不自动移动')}
+ const issues=after.filter(f=>f.ids.some(id=>cs.has(id))||f.severity===2).map(f=>{
+  const prior=old.get(f.key),touched=f.ids.some(id=>cs.has(id)),missing=f.missing&&touched;
+  const blocked=missing||(f.severity===2&&(!prior||prior.severity<2||f.excess>prior.excess));
+  const rangeWorsened=prior&&((f.early??0)>(prior.early??0)||(f.late??0)>(prior.late??0)||(f.definite&&!prior.definite));
+  const needsAck=f.severity===1&&!f.missing&&touched&&(!prior||prior.severity!==f.severity||f.excess>prior.excess||rangeWorsened);
+  return {...f,blocked,needsAck,text:(blocked?(missing?'受影响的前置未排期/不存在，无法判断，阻断：':'新增/恶化，阻断：'):needsAck?'新增/恶化的范围或粒度偏差，需确认：':prior?'既有，不因本次恶化：':'新不确定，须检查：')+f.text}
+ });
+ return {...basis,next,details,issues,changed,blocked:issues.some(f=>f.blocked),ackRequired:issues.some(f=>f.needsAck)}
+}
+function commitPlan(list,p,acknowledged=false){
+ // 合成内存写边界：重新计算、完整基线签名、精确核对提案；不宣称远端CAS。
+ if(!Array.isArray(list)||!p||typeof p!=='object'||!zoneSupported(p.timezone)||!Array.isArray(p.changed)||!p.changed.length)throw Error('非法、空或过期计划预览，未写入');
+ if(p.baselineSignature!==baselineSignature(list))throw Error('基线已变更，未写入');
+ const fresh=compute(p.id,p.newStart,p.scope,list,p.timezone);
+ if(!fresh||proposalSignature(fresh)!==proposalSignature(p)||fresh.blocked||!fresh.changed.length)throw Error('计划预览不符或被阻断，未写入');
+ if(fresh.ackRequired&&acknowledged!==true)throw Error('缺少明确人工确认，未写入');
+ const next=copy(list);
+ for(const id of fresh.changed){const x=by(id,next),y=by(id,fresh.next);if(!x||!y)throw Error('计划对象缺失，未写入');for(const k of ['plan_start','plan_end'])if(Object.hasOwn(y,k))x[k]=y[k]}
+ return next
+}
+function changedSnapshot(resetAck=true){
+ if(resetAck)$('ack').checked=false;
+ const x=by(current.id);proposal=compute(x.id,$('newstart').value,$('scope').value);
+ $('changes').replaceChildren();$('issues').replaceChildren();
+ for(const msg of proposal?.details||['输入有效起点'])$('changes').insertAdjacentHTML('beforeend','<li>'+esc(msg)+'</li>');
+ for(const f of proposal?.issues||[])$('issues').insertAdjacentHTML('beforeend','<li class="'+(f.blocked?'hard':'warning')+'">'+esc(f.text)+'</li>');
+ if(proposal?.issues.length===0)$('issues').textContent='没有新增或相关冲突。';
+ $('ackWrap').hidden=!proposal?.ackRequired;
+ $('apply').disabled=!proposal||proposal.blocked||!proposal.changed.length||(proposal.ackRequired&&!$('ack').checked)
+}
+function preview(id,day){
+ const x=by(id);if(!x?.plan_start||x.status==='completed')return;
+ current={id,rev};$('modalTitle').textContent='写入前预览：'+brief(x);
+ $('newstart').type=dateOnly(x.plan_start)?'date':'datetime-local';
+ const v=local(lo(x.plan_start)).slice(0,dateOnly(x.plan_start)?10:16);
+ $('newstart').value=day?day+(dateOnly(x.plan_start)?'':v.slice(10)):v;
+ $('scope').value='single';$('scopeWrap').hidden=descend(id).length===0;
+ changedSnapshot();$('modal').showModal()
+}
+$('newstart').oninput=()=>changedSnapshot();$('scope').onchange=()=>changedSnapshot();$('ack').onchange=()=>changedSnapshot(false);
+$('cancel').onclick=()=>{proposal=null;current=null;$('modal').close();event('取消预览，未写入')};
+$('modal').addEventListener('cancel',()=>{proposal=null;current=null;event('取消预览，未写入')});
+$('apply').onclick=()=>{
+ if(!current||current.rev!==rev){event('版本已变化，拒绝旧预览');$('modal').close();return}
+ changedSnapshot(false);if(!proposal||proposal.blocked||!proposal.changed.length||(proposal.ackRequired&&!$('ack').checked))return;
+ try{items=commitPlan(items,proposal,$('ack').checked)}catch(e){event(e.message);return}
+ rev++;event('已确认，仅写入计划：'+proposal.changed.join(', '));current=null;proposal=null;$('modal').close();render()
+};
+const dates=Array.from({length:27},(_,i)=>'2027-01-'+String(i+4).padStart(2,'0'));
+function day(s){return s&&Number.isFinite(lo(s))?fmt(lo(s),true):''}
+// 按实时渲染日期单元的 client rect [left,right) 识别，避免与 CSS 宽度耦合。
+// 不能依赖 event.target（条会遮住日期单元）。重叠/找不到日期均拒绝。
+function columnAt(row,clientX){
+ if(!Number.isFinite(clientX))return -1;
+ const matches=Array.from(row.querySelectorAll('.day[data-date]')).filter(cell=>{const rect=cell.getBoundingClientRect();return rect.right>rect.left&&clientX>=rect.left&&clientX<rect.right});
+ if(matches.length!==1)return -1;
+ return dates.indexOf(matches[0].dataset.date)
+}
+function validTimeDrop(row,rowId,clientX,active=drag){
+ return active?.type==='time'&&active.id===rowId&&Number.isSafeInteger(active.grabDays)&&columnAt(row,clientX)>=0
+}
+function bindTimeRow(row,id){
+ row.addEventListener('dragover',e=>{
+  const valid=validTimeDrop(row,id,e.clientX);row.classList.toggle('dragover',valid);if(!valid)return;
+  e.preventDefault();e.dataTransfer.dropEffect='move'
+ });
+ row.addEventListener('dragleave',()=>row.classList.remove('dragover'));
+ row.addEventListener('drop',e=>{
+  row.classList.remove('dragover');
+  if(!validTimeDrop(row,id,e.clientX)){if(drag?.type==='time'){event('落点无效：只能拖入本行实际日期，未写入');drag=null}return}
+  e.preventDefault();const i=columnAt(row,e.clientX),offset=drag.grabDays,payload=e.dataTransfer.getData('text/plain');
+  if(payload!=='time:'+id+':'+offset){event('拖动对象不匹配，未写入');drag=null;return}
+  drag=null;preview(id,anchoredStart(dates[i],offset))
+ })
+}
+function grabbedOffset(startDate,grabDate){return Math.round((lo(grabDate)-lo(startDate))/dayms)}
+function anchoredStart(dropDate,grabDays){return fmt(lo(dropDate)-grabDays*dayms,true)}
+function depth(x){let n=0,seen=new Set([x.id]);while(x.parent_id&&(x=by(x.parent_id))&&!seen.has(x.id)){n++;seen.add(x.id)}return n}
+function drawTimeline(){
+ const area=$('rows');area.replaceChildren();const head=document.createElement('div');head.className='row';head.innerHTML='<b class="name">对象 / 日期</b>'+dates.map((d,i)=>'<span class="day" style="grid-column:'+(i+2)+'">'+d.slice(8)+'</span>').join('');area.append(head);
+ for(const x of items.filter(x=>x.plan_start)){
+  const row=document.createElement('div');row.className='row';row.innerHTML='<span class="name" style="padding-left:'+depth(x)*13+'px">'+esc(brief(x))+'</span>';
+  dates.forEach((d,i)=>{const cell=document.createElement('div');cell.className='day'+(day(x.hard_deadline)===d?' endday':'');cell.style.gridColumn=i+2;cell.dataset.date=d;cell.setAttribute('aria-label',x.id+' 日期 '+d);row.append(cell)});
+  bindTimeRow(row,x.id);
+  const a=dates.indexOf(day(x.plan_start)),b=dates.indexOf(day(x.plan_end||x.plan_start));
+  const first=dates[0],last=dates[dates.length-1],startDay=day(x.plan_start),endDay=day(x.plan_end||x.plan_start);
+  if(startDay<=last&&endDay>=first){
+   const bar=document.createElement('button');bar.type='button';bar.draggable=x.status!=='completed';bar.className='bar'+(x.status==='completed'?' completed':'');bar.style.gridColumn=((a<0?0:a)+2)+' / '+((b<0?dates.length-1:b)+3);bar.dataset.id=x.id;bar.textContent=x.id+' '+(timed(x.plan_start)?local(lo(x.plan_start)).slice(11,16):'')+(x.status==='completed'?' ✓':'');bar.title=x.plan_start+' 至 '+x.plan_end;bar.setAttribute('aria-label','预览 '+x.id+' 排期');if(x.status!=='completed'){bar.addEventListener('dragstart',e=>{const i=columnAt(row,e.clientX);if(i<0){e.preventDefault();event('未命中本行日期，未开始拖动');return}setDrag(e,'time',x.id,grabbedOffset(startDay,dates[i]))});bar.onclick=()=>preview(x.id)}else bar.disabled=true;row.append(bar)
+  }else{
+   const outside=document.createElement('button');outside.style.gridColumn='2 / 6';outside.textContent='超出视窗 · '+x.id;outside.disabled=x.status==='completed';outside.onclick=()=>preview(x.id);row.append(outside)
+  }area.append(row)
+ }
+ $('unscheduled').textContent='未排期：'+items.filter(x=>!x.plan_start).map(brief).join('、');$('baseline').innerHTML=findings(items).map(f=>'<li class="'+(f.severity===2?'hard':'warning')+'">'+esc(f.text)+'</li>').join('')||'<li>无已知冲突</li>'
+}
+function statusChange(list,id,s){return list.map(x=>x.id===id&&!project(x)?{...x,status:s}:copy(x))}
+function setStatus(id,s){const next=statusChange(items,id,s);if(!same(next,items)){items=next;rev++;event('仅变更状态：'+id);render()}}
+function drawBoard(){
+ const root=$('boardCols');root.replaceChildren();
+ for(const s of ['active','completed']){
+  const col=document.createElement('div');col.className='quad';col.innerHTML='<h3>'+(s==='active'?'进行中':'已完成')+'</h3>';
+  for(const x of items.filter(x=>!project(x)&&x.status===s)){
+   const c=document.createElement('article');c.className='card';c.draggable=true;c.dataset.id=x.id;c.innerHTML='<strong>'+esc(brief(x))+'</strong><small>父 '+esc(x.parent_id||'无')+'</small>';c.addEventListener('dragstart',e=>setDrag(e,'status',x.id));const b=document.createElement('button');b.textContent=s==='active'?'标记完成':'重新打开';b.onclick=()=>setStatus(x.id,s==='active'?'completed':'active');c.append(b);col.append(c)
+  }dropzone(col,'status',id=>setStatus(id,s));root.append(col)
+ }
+}
+function logicalSelftest(){
+ const tests=[],assert=(label,ok)=>tests.push({label,pass:!!ok}),f=copy(fixture.items),original=JSON.stringify(f);
+ const p1=by('P1',f),p5=by('P5',f),b=by('B',f);
+ const onlyImportance=classification(p1,'low',effective(p1));
+ assert('W1 纯重要性跨列只改 importance',same(onlyImportance,{...p1,importance:'low'}));
+ assert('W1 任务 B 未评估重要性，不默认低',pair(b)[0]==='unknown');
+ const manual=classification(p5,'high','not_urgent');
+ assert('W2 P5 人工不急且客观红警未消失',manual.override_lock&&effective(manual)==='not_urgent'&&objective(manual)==='urgent'&&red(manual)&&manual.hard_deadline===p5.hard_deadline);
+ const unlock=lockChange(manual,false),sameLock=lockChange(p5,true);
+ assert('W2 明确解锁恢复派生 / 同值明确锁',!unlock.override_lock&&effective(unlock)==='urgent'&&sameLock.override_lock&&effective(sameLock)==='urgent');
+ const one=compute('P1','2027-01-08','single',f),cascade=compute('P1','2027-01-08','cascade',f);
+ assert('W3 父默认只移动本项、仍阻断',same(one.changed,['P1'])&&one.blocked&&same(by('A',one.next),by('A',f))&&same(by('B',one.next),b));
+ assert('W3 递归预览含 P1S/B，完成 A 与未排期 B1/P1V 不动',cascade.changed.includes('P1S')&&cascade.changed.includes('B')&&same(by('A',cascade.next),by('A',f))&&same(by('B1',cascade.next),by('B1',f))&&same(by('P1V',cascade.next),by('P1V',f)));
+ assert('W3 跨项目 C 不自动移且阻断',cascade.blocked&&same(by('C',cascade.next),by('C',f))&&cascade.issues.some(x=>x.key==='dep:B:C'&&x.blocked));
+ const bad=compute('B','2027-01-06T16:00','single',f),good=compute('B','2027-01-05T14:00','single',f);
+ assert('W3 B 1/6 16:00–18:00 硬截止 / 依赖双阻断',by('B',bad.next).plan_start==='2027-01-06T16:00:00+08:00'&&by('B',bad.next).plan_end==='2027-01-06T18:00:00+08:00'&&bad.blocked&&bad.issues.some(x=>x.key==='deadline:B'&&x.blocked)&&bad.issues.some(x=>x.key==='dep:B:C'&&x.blocked));
+ const accepted=commitPlan(f,good),g=by('B',accepted);
+ assert('W3 B +1h 可提交且仅计划字段变、保持 2h',!good.blocked&&!good.ackRequired&&g.plan_start==='2027-01-05T14:00:00+08:00'&&g.plan_end==='2027-01-05T16:00:00+08:00'&&same(g,{...b,plan_start:g.plan_start,plan_end:g.plan_end})&&same(by('C',accepted),by('C',f)));
+ const d2=compute('D2','2027-01-20','single',f);
+ assert('W3 D 未排期时移动 D2 阻断',d2.blocked&&d2.issues.some(x=>x.key==='dep:D:D2'&&x.blocked));
+ const noD=f.filter(x=>x.id!=='D'),noDep=compute('D2','2027-01-20','single',noD);
+ assert('W3 缺失前置ID也阻断',noDep.blocked&&noDep.issues.some(x=>x.key==='dep:D:D2'&&x.blocked));
+ const newUncertainty=compute('P3','2027-01-22','single',f);
+ const custom=copy(f);by('P3',custom).hard_deadline='2027-01-30T12:00:00+08:00';
+ const newPrecise=compute('P3','2027-01-22','single',custom);
+ assert('W3 同日精确截止的新粒度不确定需显式确认',!newUncertainty.blocked&&!newPrecise.blocked&&newPrecise.ackRequired);
+ const outOfParent=compute('B','2027-01-04T13:00','single',f);
+ assert('W3 抓取日偏移：P1 抓1/6落1/9，起点为1/8',anchoredStart('2027-01-09',grabbedOffset('2027-01-05','2027-01-06'))==='2027-01-08');
+ assert('W3 B 1/4 越父 P1S 范围要求显式确认',!outOfParent.blocked&&outOfParent.ackRequired&&outOfParent.issues.some(t=>t.key==='parent:P1S:B'&&t.needsAck));
+ const rejects=fn=>{try{fn();return false}catch(e){return true}};
+ assert('W3 写入函数直接拒绝 blocked proposal',rejects(()=>commitPlan(f,bad)));
+ assert('W3 写入函数拒绝未确认的新父计划范围偏差',rejects(()=>commitPlan(f,outOfParent))&&by('B',commitPlan(f,outOfParent,true)).plan_start==='2027-01-04T13:00:00+08:00');
+ const stale=copy(f);by('D',stale).status='completed';
+ assert('W3 写入函数拒绝变更后的基线',rejects(()=>commitPlan(stale,good)));
+ const tampered=copy(good);by('B',tampered.next).plan_end='2027-01-10T20:00:00+08:00';
+ assert('W3 写入函数拒绝篡改预览、空预览及无效参数',rejects(()=>commitPlan(f,tampered))&&rejects(()=>commitPlan(f,compute('B','2027-01-05T13:00','single',f)))&&rejects(()=>commitPlan(f,null))&&compute('B','2027-02-31T13:00','single',f)===null);
+ const badFlag=copy(bad);badFlag.blocked=false;
+ assert('W3 写入函数拒绝伪造解除阻断标志',rejects(()=>commitPlan(f,badFlag,true)));
+ // Gemini v8：真实日单元坐标、固定工作时区、规范化语义签名。
+ const hitRow={querySelectorAll(){return [
+  {dataset:{date:'2027-01-06'},getBoundingClientRect(){return {left:11.5,right:39.25}}},
+  {dataset:{date:'2027-01-07'},getBoundingClientRect(){return {left:39.25,right:92.5}}}
+ ]}};
+ const activeDrag={type:'time',id:'B',grabDays:0};
+ assert('W3 非等宽/偏移日列真实 rect 命中且边缘唯一 ([left,right))',columnAt(hitRow,11.5)===dates.indexOf('2027-01-06')&&columnAt(hitRow,39.25)===dates.indexOf('2027-01-07')&&columnAt(hitRow,92.5)===-1);
+ assert('W3 跨行、无有效日期或重叠日期拒绝',validTimeDrop(hitRow,'B',40,activeDrag)&&!validTimeDrop(hitRow,'C',40,activeDrag)&&!validTimeDrop(hitRow,'B',5,activeDrag)&&columnAt({querySelectorAll:()=>[...hitRow.querySelectorAll(),hitRow.querySelectorAll()[1]]},40)===-1);
+ const utc=copy(f);by('B',utc).plan_start='2027-01-05T05:00:00Z';by('B',utc).plan_end='2027-01-05T07:00:00Z';by('B',utc).hard_deadline='2027-01-06T04:00:00Z';
+ const utcGood=compute('B','2027-01-05T14:00','single',utc),utcMoved=by('B',commitPlan(utc,utcGood));
+ assert('W3 UTC Z 来源按工作区13:00展示，改14:00保存06:00Z且保持截止',local(lo(by('B',utc).plan_start)).slice(11,16)==='13:00'&&utcGood&&!utcGood.blocked&&utcMoved.plan_start==='2027-01-05T06:00:00Z'&&utcMoved.plan_end==='2027-01-05T08:00:00Z'&&utcMoved.hard_deadline===by('B',utc).hard_deadline);
+ const offsetSource=copy(f);by('B',offsetSource).plan_start='2027-01-04T21:00:00-08:00';by('B',offsetSource).plan_end='2027-01-04T23:00:00-08:00';
+ const offsetGood=compute('B','2027-01-05T14:00','single',offsetSource),offsetMoved=by('B',commitPlan(offsetSource,offsetGood));
+ assert('W3 原时间戳 -08 表示同一时刻，不等于用户工作时区',local(lo(by('B',offsetSource).plan_start)).slice(11,16)==='13:00'&&offsetMoved.plan_start==='2027-01-04T22:00:00-08:00'&&lo(offsetMoved.plan_start)===lo('2027-01-05T06:00:00Z'));
+ const invalidDate=copy(f);by('C',invalidDate).hard_deadline='2027-02-31T18:00:00+08:00';
+ assert('W3 其它 IANA zone、输入带offset、非法日期、无明示偏移源时刻均拒绝',compute('B','2027-01-05T14:00','single',f,'America/Los_Angeles')===null&&compute('B','2027-01-05T14:00Z','single',f)===null&&compute('B','2027-02-31T13:00','single',f)===null&&compute('B','2027-01-05T14:00','single',invalidDate)===null&&!Number.isFinite(lo('2027-01-05T13:00')));
+ const reorder=v=>Array.isArray(v)?v.map(reorder):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).reverse().map(k=>[k,reorder(v[k])])):v;
+ const reordered=f.map(reorder).reverse(),reorderedProposal=reorder(good);reorderedProposal.next.reverse();
+ const reOrderedCommit=commitPlan(reordered,reorderedProposal);
+ assert('W3 基线与新算提案对对象键序和根记录顺序不敏感',baselineSignature(f)===baselineSignature(reordered)&&proposalSignature(good)===proposalSignature(reorderedProposal)&&by('B',reOrderedCommit).plan_start==='2027-01-05T14:00:00+08:00'&&same(reOrderedCommit.map(x=>x.id),reordered.map(x=>x.id)));
+ const changedHistory=copy(f);by('E',changedHistory).history[0].status='active';const changedParent=copy(f);by('B',changedParent).parent_id='P2';const removedNull=copy(f);delete by('P1S',removedNull).hard_deadline;const extra=copy(f);by('C',extra).unexpected_business_field='changed';
+ const depsA=copy(f);by('C',depsA).dependencies=['B','D'];const depsB=copy(depsA);by('C',depsB).dependencies.reverse();
+ assert('W3 规范签名仍保护历史、父ID、缺字段与null差别、新业务键及普通数组顺序',rejects(()=>commitPlan(changedHistory,good))&&rejects(()=>commitPlan(changedParent,good))&&rejects(()=>commitPlan(removedNull,good))&&rejects(()=>commitPlan(extra,good))&&baselineSignature(depsA)!==baselineSignature(depsB)&&compute('B','2027-01-05T14:00','single',[...f,copy(by('B',f))])===null);
+ assert('W3 预览不写夹具、所有硬截止恒等',JSON.stringify(f)===original&&cascade.next.every(x=>x.hard_deadline===by(x.id,f).hard_deadline)&&good.next.every(x=>x.hard_deadline===by(x.id,f).hard_deadline));
+ const board=statusChange(f,'B','completed');
+ assert('W4 合成看板仅状态变且 ID 和数量不变',board.length===f.length&&same(by('B',board),{...b,status:'completed'})&&f.filter(x=>x.id!=='B').every(x=>same(x,by(x.id,board))));
+ assert('W5 同名P1V/P5V不同ID且本期E非上期完成',by('P1V',f).id!==by('P5V',f).id&&by('E',f).status==='active'&&by('E',f).history[0].status==='completed');
+ return tests
+}
+$('selftest').onclick=()=>{const result=logicalSelftest();$('testOutput').textContent=JSON.stringify(result,null,2);$('testReport').hidden=false;$('testReport').open=true;event('逻辑自检 '+result.filter(t=>t.pass).length+'/'+result.length+'（不等于 UI 或生产验收）')};
+function render(){drawMatrix('projects');drawMatrix('tasks');drawTimeline();drawBoard();$('snapshot').textContent=JSON.stringify({revision:rev,fixture_id:fixture.fixture_id,as_of:fixture.as_of,rows:items},null,2)}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.view;document.querySelectorAll('nav button').forEach(t=>t.classList.toggle('active',t===b));for(const v of ['projects','tasks','timeline','board'])$(v).hidden=v!==view});
+$('reset').onclick=()=>{items=copy(fixture.items);rev++;event('已恢复原夹具');render()};
+render();
+</script></html>
