@@ -107,3 +107,21 @@ function myFunction() {
 ### Google Calendar iPhone App 第三轮实测（11:27–11:37）
 
 用户确认 Apple Calendar 的 Google账户 Fetch 间隔为 Automatically、iCloud的Push为独立账户；已安装官方Google Calendar App、系统 Allow Notifications 开启、能看到原同一合成事件。用户配合第三轮，仅同一事件条件改期：11:32:20 实际GET确认事件11:38–11:40+08，唯一popup提前2分钟、useDefault=false，同ID/marker、新etag、完整列表唯一；无任何新授权或新数据对象。11:37:02用户报告 Mac 收到11:36提醒，iPhone未收到。手机官方App显示事件不等于推送送达，且未证明其在提醒前已获得最新版本及通知字段。该次iPhone通知验收未通过。待核官方App事件自身 Notifications=2 min before、系统立即送达与Focus。只做有区分力的后续验证，不盲目重复该测试；不修改真实通知设置、不切换iCloud、不给苹果和Google同时安排重复提醒。原唯一测试事件保留待复核。依据 [Google iOS通知设置](https://support.google.com/calendar/answer/37242?co=GENIE.Platform%3DiOS)；[Apple通知设置](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios?tab=tab-support)。
+
+
+## MVP alpha 15:32 最小真实双端只读观测（非联动）
+
+用户14:38明确暂缓提醒故障，优先双入口生命周期安全；14:54提出先MVP。此次独立Dot Agent仅运行原授权 `calendar.app.created` Apps Script **已经存在的纯读取函数**（GET原Calendar、GET原固定ID/私有试验标记、list原隔离日历），未修改脚本、属性或事件，未新建/删除，未新增scope/URLFetch/触发器。真实脱敏回执（IDE23:32:53，北京15:32:53）：
+
+```text
+actualStart=2026-12-27 12:10:00 +08
+actualEnd=2026-12-27 12:12:00 +08
+reminders={useDefault:false,overrides:[{minutes:2,method:'popup'}]}
+etagChanged=true; sameId=true; unique=true; status=confirmed
+```
+
+原Calendar标记、事件固定ID/私有syntheticRun均符合，列表无下一页且只有1条同ID、无访客；实际事件已过去，不安排新提醒。注意：etagChanged仅对比11:07运行保留的旧etag，不证明与11:46最后版本一致；历史attemptTarget字段亦不是当前状态。**当前12:10–12:12与Dot 11:46已证的11:52–11:54不同，原因/变更者未经核实。** 用户曾说手机自行调整可能收到提醒，但不能根据该表述确定这一变更的主体、具体时点或消息送达。不得把它覆盖回旧时段或推定远端错误，保持原事件现态。
+
+另外经已授权的独立Notion只读连接器读取原隔离B固定页，返回祖先为原虚构5项目库，夹具ID=B、任务、进行中；计划2027-01-05 05:00–07:00Z（北京时间13–15），硬截止2027-01-06 04:00Z（北京时间12点），重要性未评估／有效紧迫紧急／人工锁否；新增专用本地承诺返回无起止值、is_datetime=0。公式值仅返回不透明引用，不冒称已解析；页最后编辑时间15:06:21+08，不能证明15:32后读取时的实时原子快照。两次各自授权范围内的真实读取，不等于同一跨应用事务或完整Notion关系覆盖。不能凭实验标题、历史标记或夹具字母建立共同逻辑身份或业务等同关系。
+
+**用户体验候选状态：两端独立观察｜待核对关联。** 原Calendar时段与Notion拟议时段不同，尚无共同绑定证据；不是已证业务同步冲突或错误。保持各自原值，不写入、回滚、复制、建立绑定或重新触发通知。后续若需真实跨端验证，先在现授权隔离范围证明对象身份、明确绑定意图、最新目标版本和读回策略；不需要额外权限前不索要，任何新增权限/真实任务/部署另批。
