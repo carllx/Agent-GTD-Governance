@@ -88,3 +88,12 @@ function myFunction() {
 版本条件写（Compare-And-Swap 概念近似，服务端If-Match）通过的是单个 Google Event 资源，不等于Notion源端存在CAS、跨服务事务、完整持久操作回执、异常网络响应恢复、多写者安全、源端变更校验或终端通知。未验证Google原始HTTP数字状态、最终提醒配置、删除/取消后的失序、真正Notion自动同步。初次脚本若丢回执不盲重跑；Properties阶段守卫非跨资源原子锁。下一步仅在同一事件经明确提醒测试窗口的批准进行提醒及回读；Notion侧新只读连接/外部URL请求/后台触发不属于这次权限。
 
 一手资料：[Calendar OAuth scopes](https://developers.google.com/workspace/calendar/api/auth)、[Advanced Calendar](https://developers.google.com/apps-script/advanced/calendar)、[Versions/If-Match](https://developers.google.com/workspace/calendar/api/guides/version-resources)、[Calendar triggers](https://developers.google.com/apps-script/reference/script/trigger-builder)。
+
+
+## 设备提醒第一轮与快速复测（2026-12-27 11:15）
+
+用户事先批准观察 Mac 与 iPhone，始终使用原同一应用专属合成事件，未新建事件/日历或新增账号权限。
+
+**第一轮**：10:58:28 实际条件改期并读回，仍同 ID/标记/唯一列表，最终单个 popup 提前2分钟、useDefault=false。旧提醒目标11:04，新提醒目标11:07，事件11:09–11:11+08。用户11:07:25提供实际系统通知截图，标题与11:09事件一致（私有截图不入仓）；11:09明确确认11:04没有旧提醒，11:11称iPhone好像未收到。Mac/系统通知实见 PASS，旧提醒抑制用户观察 PASS（仅该次），iPhone未观察到，**移动通知未通过**，不能把Mac证明外推至手机。
+
+**快速复测**：用户11:11明确要求尽量一分钟内再测原同一事件。11:13:11实际条件PATCH提交后初次校验不满足全部断言，停止且未重试写；独立只读核实实际最终事件11:14:26–11:16:26+08、单popup提前0分钟、useDefault=false、原ID/marker/唯一、etag变化、status confirmed。首次guard不一致原因为未知（可能时钟精度/读回延迟但未证）；不将回读延迟当原子事务。11:15:48用户明确报告Mac与iPhone均未收到。**该次实际系统提醒失败**，未证明是传播时延、零提前提醒设置、设备同步或其他原因。与第一轮同时存在两个变量：调度提前量较长/短及popup提前2分钟/0分钟，不能推出单一故障原因。禁止因失败无界重试、重新创建事件、或擅自改真实通知设置。先确认iPhone日历中是否实际可见合成事件，再按手机原生Calendar/Google Calendar及通知权限分别诊断；如需再试由用户确认方便的时窗。仍不能声称生产同步已通过。
