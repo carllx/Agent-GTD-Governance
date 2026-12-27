@@ -28,7 +28,7 @@
 - **最终工作台只在 Notion 与 Obsidian 二选一，不是同时维护两套或三套任务库。** 当前 Todoist＋Google Calendar 仅为不中断日常的运营回退；TickTick 不作为新工作台候选。任何现成方案/插件均应优先复用，必要时才补最小缺失界面；不购买付费服务。现阶段两条候选都未完整验收，未授权迁移或部署。
 - 核心验收：真正项目与任务级二维可拖拽四象限，完整项目/子项目/任务/子任务多级甘特图（计划条平移、两端调整时长、进度、依赖），看板与多视图切换。人工重要性与紧迫覆盖须可监督、客观硬风险仍可见。固定入口一次操作，禁止每日生成 HTML 文件或以只读嵌入冒充交互。
 - 一个任务事实源（Single Source of Truth, SSOT），同一 ID 和发生期，显示视图不复制任务；改期预览硬截止、依赖、并发冲突并保护真实约束。Google Calendar/Tasks 与 macOS/iPhone 通知须实际验收：及时到达、旧提醒、重复提醒、改期/取消/完成、冲突恢复；不重复创建三方副本或未经验证开全账户联动。
-- 用户已授权的真实测试仅限既有的 Notion 私有虚构样板、TickTick 虚构清单、独立空白 Google 测试日历的隔离验收；其联动未成功，当前受付费墙与连接器限制。新 Obsidian 实机环境需有效设备连接与必要独立测试范围确认，不访问真实笔记、不购买、不扩权。已有授权不重复索要；不把未知视为通过。
+- 实机测试必须限定于用户最新明确批准的虚构工作区、设备与操作范围，最新授权及执行状态以 [#8](https://github.com/carllx/Agent-GTD-Governance/issues/8) 为准；已获批的 Notion/TickTick/空白 Google 隔离验收不等于联动通过，TickTick 已退出选型。用户已明确批准 Mac 必要时官方免费升级及独立 Obsidian 空库内两指定插件测试（[授权范围更新](https://github.com/carllx/Agent-GTD-Governance/issues/8#issuecomment-8108100135)）；设备或软件的具体安全确认、实际运行结果另据真实状态处理，不重复索取已批准的项目范围，不将单个额外安全确认误当全项目停滞。PC仅只读备用，不访问真实笔记、不购买、不扩权。
 - 双方独立网络调研并交叉反审，优先用官方资料、活跃原始仓库、实际使用/采用信号和真实最小验证。Notion 与 Obsidian 比较必须对同一夹具、同一用户体验标准；不因某插件能显示就判定安全回写。现有合成小样只作一次性体验和可复跑证明，不是日常成品。
 - 主线为 [#8 工作台与方法](https://github.com/carllx/Agent-GTD-Governance/issues/8)，[持续协作 #12](https://github.com/carllx/Agent-GTD-Governance/issues/12) 与 [瘦身晋级 #14](https://github.com/carllx/Agent-GTD-Governance/issues/14) 是并行支撑。将可运行最小有效成果交独立审查、按权限获批后晋级主线；历史报告、失效 mock、未验证候选仅保留版本证据，不能无差别合并或宣称产品完成。
 
