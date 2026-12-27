@@ -161,3 +161,80 @@ export function runGraph(entrySource,html){
 const graphTests=runGraph(a,readFileSync(new URL('./GTD-03-projection-v1.html',import.meta.url),'utf8'));
 console.log(JSON.stringify(graphTests,null,2));
 if(graphTests.length!==11||graphTests.some(x=>!x.pass))throw Error('synthetic graph bridge mismatch');
+
+
+// Notion REST 读取契约（合成响应，不请求真实服务）。
+// 读取完整性不等于一致性；related 数据源权限及闭合范围由可信边界另行证明。
+// 参见官方 Query large data sources / Retrieve a page property item / Page property values。
+const unknownRead=reason=>({state:"HOLD",reason,sourceCAS:false,canAutoPublish:false,willWrite:false});
+function readList(pages,extractId){
+ if(!Array.isArray(pages)||!pages.length)return null;
+ const ids=[],seen=new Set(),cursors=new Set();let expected=null;
+ for(let i=0;i<pages.length;i++){
+  const p=pages[i],s=p?.request_status;
+  // request_status 若存在需解析对象.type；has_more=false不是截断检测。
+  if(!p||p.cursorUsed!==expected||!Array.isArray(p.results)||typeof p.has_more!=="boolean"||s!==undefined&&(!s||typeof s!=="object"||s.type!=="complete"))return null;
+  for(const row of p.results){const id=extractId(row);if(typeof id!=="string"||!id||seen.has(id))return null;seen.add(id);ids.push(id);}
+  if(p.has_more){if(typeof p.next_cursor!=="string"||!p.next_cursor||cursors.has(p.next_cursor)||i===pages.length-1)return null;cursors.add(p.next_cursor);expected=p.next_cursor;}
+  else{if(p.next_cursor!==null||i!==pages.length-1)return null;expected=null;}
+ }
+ return ids.sort();
+}
+export function observedCoverage(read){
+ if(!read||read.scopeAttested!==true||read.relatedPermissionAttested!==true||read.schemaAttested!==true||read.readOnly!==true||!Array.isArray(read.rows))return unknownRead("SCOPE_OR_PERMISSION_UNKNOWN");
+ const ids=readList(read.queryPages,x=>x?.id);if(ids===null)return unknownRead("QUERY_COVERAGE_UNKNOWN");
+ const rowIds=read.rows.map(x=>x?.id).sort();if(!eq(ids,rowIds))return unknownRead("ROW_COVERAGE_MISMATCH");
+ const scalarKeys=["id","version","generation","status","importance","start","end","cutoff"];
+ const scalar=x=>Object.fromEntries(scalarKeys.map(k=>[k,x?.[k]]));
+ if(read.schema?.incoming===read.schema?.outgoing||read.rows.some(x=>typeof x.version!=="string"||!x.version||scalarKeys.some(k=>!Object.hasOwn(x,k)||x[k]===undefined)||!Array.isArray(x.relationReads)))return unknownRead("ROW_SHAPE_UNKNOWN");
+ // queryPages 为可信适配器保留同一条API行的规范化证明形状；不能事后用新读取的字段覆盖。
+ const queryRows=read.queryPages.flatMap(p=>p.results).map(scalar).sort((a,b)=>a.id.localeCompare(b.id));
+ if(!eq(queryRows,read.rows.map(scalar).sort((a,b)=>a.id.localeCompare(b.id))))return unknownRead("QUERY_ROW_SCALAR_MISMATCH");
+ const graph=[];
+ for(const row of read.rows){
+  const refs={};
+  for(const kind of ["incoming","outgoing"]){
+   const hits=row.relationReads.filter(x=>x.kind===kind);
+   if(hits.length!==1||hits[0].propertyId!==read.schema?.[kind]||typeof read.schema?.[kind]!=="string"||!read.schema[kind])return unknownRead("RELATION_PROPERTY_UNKNOWN");
+   const rel=readList(hits[0].pages,x=>x?.relation?.id);if(rel===null||rel.some(id=>!ids.includes(id)))return unknownRead("RELATION_COVERAGE_UNKNOWN");
+   refs[kind]=rel;
+  }
+  graph.push({...scalar(row),...refs});
+ }
+ for(const g of graph){
+  for(const id of g.outgoing)if(!graph.find(x=>x.id===id).incoming.includes(g.id))return unknownRead("RELATION_BIDIRECTIONAL_MISMATCH");
+  for(const id of g.incoming)if(!graph.find(x=>x.id===id).outgoing.includes(g.id))return unknownRead("RELATION_BIDIRECTIONAL_MISMATCH");
+ }
+ graph.sort((a,b)=>a.id.localeCompare(b.id));
+ return {state:"OBSERVED_COMPLETE",graph,sourceCAS:false,canAutoPublish:false,willWrite:false};
+}
+export function compareObservedReads(a,b){
+ const x=observedCoverage(a),y=observedCoverage(b);
+ if(x.state!=="OBSERVED_COMPLETE"||y.state!=="OBSERVED_COMPLETE")return unknownRead("READ_EVIDENCE_INCOMPLETE");
+ if(!eq(x.graph,y.graph))return unknownRead("READ_CHANGED");
+ // 两轮稳定观察仍不是事务快照、不能消除ABA或读回之后修改。
+ return {state:"OBSERVED_EQUAL_NOT_ATOMIC",sourceCAS:false,canAutoPublish:false,willWrite:false};
+}
+export function runCoverage(){
+ const end=results=>[{cursorUsed:null,has_more:false,next_cursor:null,results}];
+ const rel=(kind,ids)=>({kind,propertyId:kind,pages:end(ids.map(id=>({relation:{id}})))});
+ const row=(id,version,ins,outs)=>({id,version,generation:"g1",status:"active",importance:"high",start:"2027-01-05T09:00:00Z",end:"2027-01-05T10:00:00Z",cutoff:null,relationReads:[rel("incoming",ins),rel("outgoing",outs)]});
+ const sampleRows=[row("A","m1",[],["B"]),row("B","m1",["A"],[])];
+ const sample={scopeAttested:true,relatedPermissionAttested:true,schemaAttested:true,readOnly:true,schema:{incoming:"incoming",outgoing:"outgoing"},queryPages:end(sampleRows.map(({relationReads,...x})=>x)),rows:sampleRows};
+ const change=(s,fn)=>{const y=JSON.parse(JSON.stringify(s));fn(y);return y;};
+ const tests=[
+ ["官方request_status对象incomplete且has_more=false依然截断",()=>observedCoverage(change(sample,y=>y.queryPages[0].request_status={type:"incomplete",incomplete_reason:"query_result_limit_reached"})).reason==="QUERY_COVERAGE_UNKNOWN"],
+ ["任何分页未闭合拒绝",()=>observedCoverage(change(sample,y=>{y.queryPages[0].has_more=true;y.queryPages[0].next_cursor="cursor1";})).reason==="QUERY_COVERAGE_UNKNOWN"],
+ ["查询完整也不能证明关系分页完整",()=>observedCoverage(change(sample,y=>{const p=y.rows[0].relationReads[1].pages[0];p.has_more=true;p.next_cursor="relation1";})).reason==="RELATION_COVERAGE_UNKNOWN"],
+ ["权限未知不能将空关系判为真实无边",()=>observedCoverage({...sample,relatedPermissionAttested:false}).reason==="SCOPE_OR_PERMISSION_UNKNOWN"],
+ ["一侧边变化、另一侧未返回时拒绝混合图",()=>observedCoverage(change(sample,y=>y.rows[1].relationReads[0].pages[0].results=[])).reason==="RELATION_BIDIRECTIONAL_MISMATCH"],
+ ["出现同ID但无关数据源/闭合图外关系拒绝",()=>observedCoverage(change(sample,y=>y.rows[0].relationReads[1].pages[0].results.push({relation:{id:"missing"}}))).reason==="RELATION_COVERAGE_UNKNOWN"],
+ ["同分钟版本不变的实际字段变化仍检测",()=>compareObservedReads(sample,change(sample,y=>{y.rows[0].end="2027-01-05T10:30:00Z";y.queryPages[0].results[0].end=y.rows[0].end})).reason==="READ_CHANGED"],
+ ["查询批次与另一次读取的标量被拼接拒绝",()=>observedCoverage(change(sample,y=>y.rows[0].status="cancelled")).reason==="QUERY_ROW_SCALAR_MISMATCH"],
+ ["两次相同完整图仍不等于原子或CAS",()=>{const v=compareObservedReads(sample,sample);return v.state==="OBSERVED_EQUAL_NOT_ATOMIC"&&!v.sourceCAS&&!v.canAutoPublish&&!v.willWrite;}],
+ ];
+ return tests.map(([name,f])=>({name,pass:!!f()}));
+}
+const coverageTests=runCoverage();
+console.log(JSON.stringify(coverageTests,null,2));
+if(coverageTests.length!==9||coverageTests.some(x=>!x.pass))throw Error("synthetic read coverage mismatch");
