@@ -150,3 +150,7 @@ etagChanged=true; sameId=true; unique=true; status=confirmed
 独立实际Dot Agent复核官方 [Formula 函数](https://www.notion.com/help/formula-syntax)、[数据库日期属性](https://www.notion.com/help/database-properties)、[API Date](https://developers.notion.com/reference/page-property-values#date)。没有找到官方保证原生Formula可反查日期属性 Include time / 原始精度的函数；`format()`、`formatDate()`、`timestamp()`、`hour()`、两端相等均不能仅凭文档保证区别纯日期与精确午夜；`is_datetime`是本轮连接器真实返回字段，并非公有REST保证。原始API的ISO纯日期/日期时间、偏移（或明确时区）及`end=null` 可提供结构证据，不能用显示字符串、午夜或区间非零推断精度。无新增字段的`format(dateStart(...))`仅待验证诊断候选，不能冒称安全可用。原生HOLD暂保留；受控发布须读取同一对象的原始类型、时区及相关字段版本，精确午夜不能被无故改期，也不得绕过本地HOLD或把纯日期指定为未经用户认可的具体时刻。若本地无法可靠判别，明确提示人工核对，保持安全，待最薄可逆修复经实证后采用。
 
 最短反例集：纯日期单点/范围应保守未知；明确带偏移的午夜（包括跨时区显示午夜）仍是精确时刻；精确跨午夜正时段以实际instant比较；截止有end即范围，不能把等端点范围默认为单点；混合精度、缺时区、无法唯一解析的DST时刻HOLD。以上仅静态设计/官方契约分析，本轮没有修改原Formula、数据、视图或运行额外原生试验。
+
+### 17:30 实机只读诊断环境检查
+
+独立Dot Agent实际打开现有原生Formula编辑器，见 `Preview with` 样本选择、实时结果和 Debug mode；未见明确 Save / Cancel / Discard（仅关闭 X），因此不证明输入能隔离预览或退出丢弃，**未输入任何公式文本，不用共享公式现场尝试**。当前18条、24属性、8视图全量回读净差异=[]。18条当前22个非空日期字段：9个纯日期、13个精确日期时间；13个精确字段的所有非空端点按America/Los_Angeles换算无一午夜。历史明确精确午夜样本属于前一负向快照，已完成的新测试行现态保持，不能为复验重写。原位纯日期与非午夜datetime对照可用；精确午夜只能先以 `parseDate` 常量探测公式类型序列化（若输出同纯日期即证此候选不可用；若不同，仍不能证明真实属性午夜全部可辨）。后续若需独立临时公式诊断须在明确批准的隔离范围进行，不改共享公式、既有记录或视图；仅真实可复核证据决定是否采用。 
