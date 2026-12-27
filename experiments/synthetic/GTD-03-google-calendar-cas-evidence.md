@@ -144,3 +144,9 @@ etagChanged=true; sameId=true; unique=true; status=confirmed
 | 16:51:56 Google GET/list只读 | 实际PUBLISHED_READBACK_PASS，同新ID、confirmed、14:30–14:45、提醒仍空，etagSameAsPublication=true（与发布之后精确相同），原事件签名相同、仍2条。不取消、不删、不二次改期。 |
 
 **裁决：** 一对真实虚构记录的手动编排、显式绑定、正向单次条件改期、重复发布拒绝、完成不误动日程通过；负向午夜精度误判已实机复现且安全HOLD。没有把两个平台变成持续同步器、Notion CAS、全图保护或手机提醒通过；两端无跨服务原子性，完成负向仅证本次手动流程不发一条取消操作，不证明尚未部署的自动机制。双端保留新虚构对象，不清理、不碰旧对象。下一最小缺口：从可信结构化日期精度验证（is_datetime/原始日期时间等）与时区边界替换午夜推断的方式，保守未知不自动发布；先独立反审再决定可逆最薄修正，不加任意新schema/视图。 
+
+### 午夜误拦修复边界（独立只读反审，候选）
+
+独立实际Dot Agent复核官方 [Formula 函数](https://www.notion.com/help/formula-syntax)、[数据库日期属性](https://www.notion.com/help/database-properties)、[API Date](https://developers.notion.com/reference/page-property-values#date)。没有找到官方保证原生Formula可反查日期属性 Include time / 原始精度的函数；`format()`、`formatDate()`、`timestamp()`、`hour()`、两端相等均不能仅凭文档保证区别纯日期与精确午夜；`is_datetime`是本轮连接器真实返回字段，并非公有REST保证。原始API的ISO纯日期/日期时间、偏移（或明确时区）及`end=null` 可提供结构证据，不能用显示字符串、午夜或区间非零推断精度。无新增字段的`format(dateStart(...))`仅待验证诊断候选，不能冒称安全可用。原生HOLD暂保留；受控发布须读取同一对象的原始类型、时区及相关字段版本，精确午夜不能被无故改期，也不得绕过本地HOLD或把纯日期指定为未经用户认可的具体时刻。若本地无法可靠判别，明确提示人工核对，保持安全，待最薄可逆修复经实证后采用。
+
+最短反例集：纯日期单点/范围应保守未知；明确带偏移的午夜（包括跨时区显示午夜）仍是精确时刻；精确跨午夜正时段以实际instant比较；截止有end即范围，不能把等端点范围默认为单点；混合精度、缺时区、无法唯一解析的DST时刻HOLD。以上仅静态设计/官方契约分析，本轮没有修改原Formula、数据、视图或运行额外原生试验。
