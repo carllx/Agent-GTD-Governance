@@ -20,3 +20,9 @@
 ## 判定和下一步
 
 现成免费 dotpm + 矩阵组合未满足最低项目级安全甘特门槛；不能把二维成功当整套成功。与 [Notion 实际 resize 证据](GTD-03-Notion-timeline-and-projection-07.md) 比较：Notion 原生项目/任务双端调整已通过、真实二维及硬截止保护失败；Obsidian 真二维任务已实际回写、项目甘特条及硬截止保护失败。两方尚无可靠同步/终端提醒验证。优先独立反审现成同源视图补齐，先查 [Bases Timeline](https://community.obsidian.md/plugins/bases-timeline)、[Power Bases](https://community.obsidian.md/plugins/powerbases)、[Task Gantt Board](https://community.obsidian.md/plugins/task-gantt)（官方目录的 E1 线索，未安装、未实测，日级轴及冲突处理缺口），现有授权不包含额外插件或新账户权限。只在证据说明必要时评估最小扩展，禁止双库、每日 HTML 或项目镜像。继续 Notion / Obsidian 互斥比较，不因单个组合失败停止项目。
+
+## 02：10:23 加急同标复验（2026-12-27）
+
+实际独立 Dot Agent 仅在原已获批虚构库、原两插件中测试 F。当前 P5 重要性与上轮恢复后的值不一致（来源不明，不归因于同步/某人）；保持 P5 当前值，不用历史基线覆盖。F 本轮基线确认 important/urgent 均 true，一次键盘拾取、移动至对角 Delete、一次投放（实际界面 Moved/Dropped）。同 ID 原 Markdown 回读：两字段同时 true→false，status todo、原生日级 start/due 1/5、精确计划09:00–10:30 +08:00、独立硬截止11:00 +08:00 保持；按本轮基线恢复 F 两轴 true/true 并回读。**真二维任务跨轴一次投放 PASS（键盘）；不是一次鼠标手势或iPhone触控的证明。** P5未改、无额外插件或账号操作。
+
+反方研究： [官方跨设备同步](https://obsidian.md/help/sync-notes) 明示 Windows iCloud 文件重复/损坏风险及 iOS 平台同步限制；[官方Sync](https://obsidian.md/help/sync/plans) 为订阅，排除；[Remotely Save](https://github.com/remotely-save/remotely-save#smart-conflict-pro-feature) 免费冲突策略有限，后台不能保证自动同步；[LiveSync](https://github.com/vrtmrz/obsidian-livesync#backend-comparison-and-decision-guide) 需自建或配置后端/P2P，不能把文件合并当跨设备与Calendar字段级CAS；上述是公开文档的维护风险，非本机实际测试。替代插件成熟度及日级/截止保护仍未证明。即使作为Obsidian支持方，独立专家也建议 Notion 优先开发候选（不迁移），除非其四列/双分组用户体验与共同日历安全验收失败。
