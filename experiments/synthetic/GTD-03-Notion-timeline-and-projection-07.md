@@ -325,3 +325,20 @@ lets(p, prop("计划"), d, prop("真正截止"), pp, prop("计划精度（测试
 - 最小原地修订：类型已由竖向组标题及快筛表达，取消重复类型**显示列**（不删属性），同一待分析表仅事项/分类/排期提示三列，宽分别 140/120/166，开启换行（Wrap cells）、冻结第一列。实际窄屏同组 E/D 的“待分析”按钮现在初始可见，点开 E 的现有分类下拉，四种明确组合及待分析五项在 390 视口同时完整可见；没有选项写入。横滚时名称可见，但风险列仍未稳定完整显示，不能称小屏全信息合格。恢复默认屏宽后，桌面三列、两组、三个虚构事项及全部风险提示均实见（名称较长换行；保留可读性折中）。独立保存视图精确读回 `displayProperties=[事项,分类,排期提示]`，`columnWidths=140/120/166`、`wrapCells:true`、`frozenColumnIndex:0`，原过滤与组/类型快筛保留，连接器队列仍3条同ID。
 - 独立甘特同样390×844、侧栏收起，实际截图只见事项及最右极小一段风险，计划条也不在初始视口，虽可访问树含 P5 超期、D2 前置未排期等真实文本，**默认窄屏风险可视与甘特操作仍不通过**。桌面左表实证仍成立，不将 DOM/AX 内容等同肉眼可见。保持甘特桌面配置，不对未验证手机 native 端作推断。
 - 所有临时视口和原侧栏状态已恢复；本轮只改获批独立待分析视图的三项显示参数，无其他数据或权限写入。两固定入口继续作为桌面体验候选，手机应明确分类预检与甘特窄屏失败；等待真实人类/手机端体感和 Gemini 独立反审，不重新测试同一390场景。
+
+### 2026-12-28 01:30｜Gemini-v28 最小未排期对称告警修正，冻结测试候选等待真实体验
+
+[Gemini-v28](https://github.com/carllx/Agent-GTD-Governance/issues/8#issuecomment-8126096854) 指出实际 v2 空计划上游仅显示“未排期”，不能传达已排期后继受阻。D 当前真实无日期、直接后继 D2 非完成且有计划，未新增测试数据即可验证。只修既有 `a` 空计划分支，不改先前已实机验证的同日、截止及前后继比较；不扩展额外合成脚本。
+
+当前隔离库 Formula v2.1 **实写、逐字读回全文**：
+
+```text
+lets(p, prop("计划"), d, prop("真正截止"), pp, prop("计划精度（测试）"), dp, prop("截止精度（测试）"), a, if(empty(p), if(prop("后续").some(and(current.prop("状态") != "已完成", not empty(current.prop("计划")))), "⛔ 未排期·阻塞后续", "未排期"), if(empty(d), "", if(or(empty(pp), empty(dp)), "期限待核对", lets(x, dateEnd(p), y, dateStart(d), xhi, if(pp == "日级", dateAdd(x, 1, "days"), x), yhi, if(dp == "日级", dateAdd(y, 1, "days"), y), if(or(x > yhi, and(x == yhi, dp == "日级")), "⛔ 超期", if(xhi <= y, if(xhi == y, "零余量", ""), "期限待核对")))))), b, if(prop("前置").some(and(current.prop("状态") != "已完成", empty(current.prop("计划")))), "⛔ 前置未排期", ""), c, if(empty(p), "", prop("前置").filter(current.prop("状态") != "已完成" and not empty(current.prop("计划"))).map(lets(q, current.prop("计划"), qp, current.prop("计划精度（测试）"), x, dateEnd(q), y, dateStart(p), xhi, if(qp == "日级", dateAdd(x, 1, "days"), x), yhi, if(pp == "日级", dateAdd(y, 1, "days"), y), if(or(empty(qp), empty(pp)), "前置待核对", if(or(x > yhi, and(x == yhi, pp == "日级")), "⛔ 前置冲突", if(xhi <= y, if(xhi == y, "前置零余量", ""), "前置同日待核对"))))).filter(current != "").unique().join(" · ")), h, if(empty(p), "", prop("后续").filter(current.prop("状态") != "已完成").map(lets(q, current.prop("计划"), qp, current.prop("计划精度（测试）"), if(empty(q), "后续未排期", lets(x, dateEnd(p), y, dateStart(q), xhi, if(pp == "日级", dateAdd(x, 1, "days"), x), yhi, if(qp == "日级", dateAdd(y, 1, "days"), y), if(or(empty(qp), empty(pp)), "后续待核对", if(or(x > yhi, and(x == yhi, qp == "日级")), "⛔ 挤占后续", if(xhi <= y, if(xhi == y, "后续零余量", ""), "后续同日待核对"))))))).filter(current != "").unique().join(" · ")), risks, [a,b,c,h].filter(current != "").join(" · "), if(prop("状态") == "已完成", "已完成", if(empty(risks), "未见冲突（未确认）", risks)))
+```
+
+真实浏览器打开固定待分析专用视图，D 行红色“⛔ 未排期·阻塞后续”完整可见；同一数据源独立风险表实见 D 的新提示及 D2 原“⛔ 前置未排期”，E/P1S 仍“未见冲突（未确认）”，P1/P5 原超期完整保留。连接器前后六记录全部返回字段排序比对相等；没有写业务行、额外库/属性/视图、日历或权限。这是**一个有具体反例的低成本收尾**；不再次运行原三组日期试验，不将告警当锁或发布许可。
+
+其他残余约束：
+- 日级/精确人工标签的失配仍未修；最新结构化日期+ `is_datetime` + 时区及完整关系、生命周期、版本必须在提交时另行核验；不靠 Formula 字符串自动放行。局部直接关系不等于全图；传递链、环等需要完整图检验。已完成状态不等于日历已取消。
+- 两入口供真实用户体验候选，桌面可用、390 CSS 窄屏分类预检通过但风险/甘特失败；不能断言 iPhone 原生 App 真实不可用或已通过，先由用户体验判断。若不接受点击分类或手机甘特体验，再复审已有 Obsidian 退路证据及明确缺口（原桌面真二维可操作，精度和手机未达标），绝不直接宣布 Obsidian 已合格，也不部署 Notion 凭据桥。
+- 在真实用户反馈或具体新证据之前，冻结此六行候选的微调，不继续让用户调试。两入口完整保留；其他合法核心研究仍可推进，禁止视此为项目停止。真实数据、外部日历写、部署、付费、扩权皆未获授权。
