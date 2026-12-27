@@ -1,0 +1,90 @@
+# GTD-03：Google 专属虚构日历版本条件写实证
+
+2026-12-27 10:39–10:40 北京时间。独立 Dot Agent 经用户 10:36 明确批准，仅设置由本 Google Apps Script 创建的专属二级日历和一条虚构事件；实际 OAuth 页面展开权限详情明确只允许新建辅助日历及查看、创建、更改和删除该应用创建的辅助日历中的活动。未要求或使用旧日历访问权限、后台触发器、部署、额外 scope、Notion token、邮件或访客。零付费。本证据不是跨应用端到端同步或终端通知通过。
+
+## 真实运行和回读
+
+- A 13:00–15:00 → B 14:00–16:00（2027-01-05 +08:00）：同一事件、If-Match e0 条件更新，GET回读B、新etag不等于e0。
+- 故意以旧e0尝试C 15:00–17:00：捕获Google前置条件错误文本，随后GET与完整列表证实唯一事件仍为B、新etag不变、标记与ID匹配。未获得原始HTTP数字状态，不能说实际读到了数字412。
+- 创建请求明确关闭提醒 useDefault=false，overrides=[]，实机检查无访客；后续条件更新仅改起止时间。最终未单独readback提醒配置，不是Mac/iPhone收到或未收提醒的证明。
+- 唯一虚构事件保留供下一阶段，脚本Properties中保留阶段及回执并拒绝重跑。不得为复验重新创建另一日历或事件。真实账号、脚本、日历、事件标识和etag均不记录公开仓。
+- 执行器日志显示18:39:48–54（时区未核实，实际墙钟北京时间约10:39–10:40）。各阶段如下，脱敏合成时段保留。
+
+```text
+CALENDAR_CREATE_ATTEMPTED
+CALENDAR_CREATED
+EVENT_CREATE_ATTEMPTED
+EVENT_CREATED
+A_READBACK_PASS
+B_CONDITIONAL_WRITE_ATTEMPTED
+B_READBACK_PASS
+STALE_ETAG_WRITE_ATTEMPTED
+STALE_PRECONDITION_REJECTED
+{"oldEtagRejected":true,"uniqueAndUnchanged":true,"finalStart":"2027-01-05T14:00:00+08:00","finalEnd":"2027-01-05T16:00:00+08:00"}
+CAS_PASS_KEEP_EVENT
+执行完毕
+```
+
+## 最小脚本证据（不可直接重跑）
+
+以下是实际运行版的脱敏文本，仅替换合成运行标识、事件ID和测试名称中的日期编号，其他控制逻辑保留。原测试仍存在，不创建第二份。以下并非可自动部署的生产代码；即使测试数据，也必须事前授权才可运行。真实脚本的回执仅保存在受控应用，禁止共享。
+
+manifest:
+
+```json
+{
+  "timeZone": "Asia/Shanghai",
+  "dependencies": {
+    "enabledAdvancedServices": [
+      {"userSymbol": "Calendar", "serviceId": "calendar", "version": "v3"}
+    ]
+  },
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+  "oauthScopes": ["https://www.googleapis.com/auth/calendar.app.created"]
+}
+```
+
+```javascript
+// One-shot isolated synthetic test only. Never deploy or install triggers.
+function myFunction() {
+  const run='GTD03CAS_SYNTHETIC_RUN_REPLACE';
+  const eventId='gtd03casrun00001';
+  const p=PropertiesService.getScriptProperties();
+  const guard=(ok,message)=>{if(!ok)throw new Error(message);};
+  const mark=s=>{p.setProperty('stage',s);console.log(s);};
+  guard(!p.getProperty('stage'),'Prior run exists; no automatic retry.');
+  mark('CALENDAR_CREATE_ATTEMPTED');
+  const c=Calendar.Calendars.insert({summary:'GTD-03 CAS synthetic only RUN_REPLACE',description:run,timeZone:'Asia/Shanghai'});
+  guard(c.id&&c.summary==='GTD-03 CAS synthetic only RUN_REPLACE'&&c.description===run&&c.id!=='primary','Calendar identity unknown');p.setProperty('calendarId',c.id);mark('CALENDAR_CREATED');
+  const cr=Calendar.Calendars.get(c.id);guard(cr.id===c.id&&cr.description===run,'Calendar readback mismatch');
+  const empty=Calendar.Events.list(c.id,{maxResults:100,showDeleted:false});guard(!empty.nextPageToken&&!(empty.items||[]).length,'Calendar is not proven empty');
+  const A={start:{dateTime:'2027-01-05T13:00:00+08:00',timeZone:'Asia/Shanghai'},end:{dateTime:'2027-01-05T15:00:00+08:00',timeZone:'Asia/Shanghai'}};
+  const B={start:{dateTime:'2027-01-05T14:00:00+08:00',timeZone:'Asia/Shanghai'},end:{dateTime:'2027-01-05T16:00:00+08:00',timeZone:'Asia/Shanghai'}};
+  const C={start:{dateTime:'2027-01-05T15:00:00+08:00',timeZone:'Asia/Shanghai'},end:{dateTime:'2027-01-05T17:00:00+08:00',timeZone:'Asia/Shanghai'}};
+  const matches=(e,t)=>e.id===eventId&&e.extendedProperties&&e.extendedProperties.private&&e.extendedProperties.private.syntheticRun===run&&Date.parse(e.start.dateTime)===Date.parse(t.start.dateTime)&&Date.parse(e.end.dateTime)===Date.parse(t.end.dateTime)&&!(e.attendees||[]).length;
+  mark('EVENT_CREATE_ATTEMPTED');
+  const i=Calendar.Events.insert({id:eventId,summary:'GTD-03 synthetic CAS B',...A,extendedProperties:{private:{syntheticRun:run}},reminders:{useDefault:false,overrides:[]},transparency:'transparent',visibility:'private'},c.id,{sendUpdates:'none'});
+  guard(i.id===eventId,'Event insert identity unknown');mark('EVENT_CREATED');
+  const e0=Calendar.Events.get(c.id,eventId);guard(matches(e0,A)&&e0.etag,'A readback mismatch');p.setProperty('etagA',e0.etag);mark('A_READBACK_PASS');
+  const unique=Calendar.Events.list(c.id,{maxResults:100,showDeleted:false});guard(!unique.nextPageToken&&unique.items.length===1&&unique.items[0].id===eventId,'Active event not unique');
+  mark('B_CONDITIONAL_WRITE_ATTEMPTED');
+  Calendar.Events.patch(B,c.id,eventId,{sendUpdates:'none'},{'If-Match':e0.etag});
+  const e1=Calendar.Events.get(c.id,eventId);guard(matches(e1,B)&&e1.etag&&e1.etag!==e0.etag,'B readback mismatch');p.setProperty('etagB',e1.etag);mark('B_READBACK_PASS');
+  mark('STALE_ETAG_WRITE_ATTEMPTED');
+  let rejected=false;
+  try{Calendar.Events.patch(C,c.id,eventId,{sendUpdates:'none'},{'If-Match':e0.etag});}catch(err){const msg=String(err.message||err);rejected=/412|precondition|conditionNotMet/i.test(msg);console.log(rejected?'STALE_PRECONDITION_REJECTED':'STALE_WRITE_UNKNOWN_ERROR');}
+  const e2=Calendar.Events.get(c.id,eventId);
+  const finalList=Calendar.Events.list(c.id,{maxResults:100,showDeleted:false});
+  const unchanged=matches(e2,B)&&e2.etag===e1.etag&&!finalList.nextPageToken&&finalList.items.length===1&&finalList.items[0].id===eventId;
+  console.log(JSON.stringify({oldEtagRejected:rejected,uniqueAndUnchanged:unchanged,finalStart:e2.start.dateTime,finalEnd:e2.end.dateTime}));
+  guard(rejected&&unchanged,'CAS test not passed; preserve one event for review.');
+  mark('CAS_PASS_KEEP_EVENT');
+}
+```
+
+## 边界与下一验收
+
+版本条件写（Compare-And-Swap 概念近似，服务端If-Match）通过的是单个 Google Event 资源，不等于Notion源端存在CAS、跨服务事务、完整持久操作回执、异常网络响应恢复、多写者安全、源端变更校验或终端通知。未验证Google原始HTTP数字状态、最终提醒配置、删除/取消后的失序、真正Notion自动同步。初次脚本若丢回执不盲重跑；Properties阶段守卫非跨资源原子锁。下一步仅在同一事件经明确提醒测试窗口的批准进行提醒及回读；Notion侧新只读连接/外部URL请求/后台触发不属于这次权限。
+
+一手资料：[Calendar OAuth scopes](https://developers.google.com/workspace/calendar/api/auth)、[Advanced Calendar](https://developers.google.com/apps-script/advanced/calendar)、[Versions/If-Match](https://developers.google.com/workspace/calendar/api/guides/version-resources)、[Calendar triggers](https://developers.google.com/apps-script/reference/script/trigger-builder)。
