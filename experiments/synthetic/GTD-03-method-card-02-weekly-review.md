@@ -60,3 +60,17 @@ W2 接受不硬编码14/21天（仅样例算术）。W3 保持 #6 生命周期�
 最小修订 [3e4d1537](https://github.com/carllx/Agent-GTD-Governance/blob/3e4d1537f011453b08cf6a18794e4b5ae9b84d9f/experiments/synthetic/GTD-03-weekly-review-test.mjs)：只有确认且独立事件生命周期 active，精确起止存在/顺序合理、当前/未来结束时间大于参考时刻的发生期，才可作为当前承诺证据。过去、取消、未知状态、日级/精度不明的原有事项均返回 CURRENT_ACTION_UNVERIFIED / CLARIFY_EXISTING_NOT_DUPLICATE，不直接判定没有路径，不创建同义任务或取消事件。全天/日期级支持后续需要可信时区/民用日期边界证据，不默认精确时间。已有真实下一行动/等待优先，硬截止与优先级仍独立；未改变回顾节律或增加用户维护字段。WR11补全原合成承诺证据，不改夹具；新增三组针对性反例（过往、取消/未知、日期精度不明），实际V8原函数反例失败、修改后18/18＋8/8通过。此为补具体漏洞而非计数扩展；不是生产适配器或已运行的周回顾。
 
 真实数据、试用六行、原库、日历、权限、部署无改动。37/38/86三个不同已冻结安全门未重跑，等待对方独立反审日级真实承诺及存在过去已完成活动与下一步关系的用户路径；周回顾只建议澄清，不让人重复手填。
+
+## 2026-12-28 16:30 补证：占位结束时间与明确全天承诺不能混为一谈
+
+实际查阅 [Google Calendar Events 资源](https://developers.google.com/workspace/calendar/api/v3/reference/events) 及 [Calendars and events](https://developers.google.com/workspace/calendar/api/concepts/events-calendars)：结束时间为排他边界；当 endTimeUnspecified 为真时仍可返回兼容性结束值；全天事项是明确的起止民用日期而不是精确占时。实际 Dot 已有连接器工具契约返回 start_date / end_date（后者排他）、end_time_unspecified、status，以及日历清单 time_zone；连接器明确缺失 end_time_unspecified 不证明固定结束。此为实际工具模式与原始文档证据，未读取任何真实日历/事件。
+
+原 15:30 修订对虚构开始 08:30、返回兼容结束 09:30、参考 09:00、endTimeUnspecified=true 的已确认活动，实际仍误报 HAS_WAITING_OR_COMMITMENT；另对明确全天日期、同源日历时区可信的合成活动误返回未证路径。两者都会让重要不急项目周回顾失真：前者掩盖缺乏当前路径，后者让人重复澄清本来已知的承诺。
+
+最小修订 [e082dc3a](https://github.com/carllx/Agent-GTD-Governance/blob/e082dc3aaa880a9d90e9c69e90bdeb05f38745eb/experiments/synthetic/GTD-03-weekly-review-test.mjs)：保留已确认和独立 active 生命周期条件；适配候选显式区分 allDay=true/false 且 endTimeUnspecified=false（不将可选字段缺失当已证）。精确时段原逻辑不变；占位结束或未知结束/类型仅澄清，不取消、不重复建。明确全天事件只有同源可信日历时区、严格有效的 startDate/endDate、startDate<endDate，且参考时刻在该日历时区的当地日期早于排他性结束日才认未来或当前路径。实际使用 Intl 日期格式化获得民用日期，禁止把全天换算小时或把用户默认时区/UTC用于别的日历边界；混合日期类型和无证时区保持未知。这里的 allDay、calendarZoneVerified 只是候选适配输入，须来自同一真实源证据，不是用户需新增维护的属性。连接器的 start/end 显示值可能同时存在，适配时须保留 start_date/end_date 的原生类型而非把它们当第二份精确时间；没有适配器，不假称已实现实机。
+
+- WR19：明确占位结束和未返回标志两例均不能证明当前路径。
+- WR20/21：同一虚构全天活动在洛杉矶当地结束日之前为有效路径，跨到排他性结束日本地午夜后立即变未证；未使用上海参考日或UTC日期直接比较。
+- WR22：未知时区、非法日期、混合日期类型均拒绝推断。WR11明确已知类型与结束标志，原日期/取消反例维持独立测试；固定5P夹具不变。
+
+远端逐字读回实际 V8 22/22 + 8/8；原具体反例实际失败、修正后通过。此为机制修复，不对三组已冻结安全门扩计数，不证明真实设备同步、提醒、小时容量或真正事务。此轮没有改任何用户事项、布局或日历、权限；仍在现有PR10草稿等待另一团队独立反审。
