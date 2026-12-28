@@ -125,12 +125,21 @@ if(recoveryResults.length!==9||recoveryResults.some(x=>!x.pass))throw Error('syn
 function wireFingerprint(r){return JSON.stringify([r.opId,r.sourceId,r.occurrence,r.sourceVersion,r.calendarId,r.eventId,r.marker,r.expectedEtag,r.desired]);}
 export function classifyAttempt(r,proof,target){
  const fence=validReceipt(r)&&complete(target)&&targetIdentity(target,r)&&target.matchingCount===1&&target.lifecycle==="active"&&present(target.etag)&&target.etag!==r.expectedEtag?"OLD_ETAG_RETIRED_OBSERVED":"NONE";
- const result=(attemptOutcome,terminal)=>({attemptOutcome,terminal,remoteFence:fence,willWrite:false,retry:false,newPlanAllowed:false});
+ const result=(attemptOutcome,terminal,wireOutcome=attemptOutcome,liveStatus="UNVERIFIED")=>({attemptOutcome,terminal,wireOutcome,liveStatus,remoteFence:fence,willWrite:false,retry:false,newPlanAllowed:false});
  if(!validReceipt(r)||r.phase!=="ATTEMPTED"||proof?.trustedTransport!==true||proof.fingerprint!==wireFingerprint(r))return result("UNKNOWN",false);
  if(proof.durableNoDispatch===true&&proof.wireCount===0&&proof.noPendingDispatch===true)return result("NOT_SENT",true);
  if(proof.method!=="PATCH"||proof.wireCount!==1||proof.noImplicitRetry!==true||proof.boundResponse!==true||proof.noPendingDispatch!==true||!present(proof.wireId)||proof.responseWireId!==proof.wireId||proof.ifMatch!==r.expectedEtag)return result("UNKNOWN",false);
  if(proof.httpStatus===412&&proof.errorReason==="conditionNotMet")return result("DEFINITIVE_REJECTED",true);
- if(Number.isInteger(proof.httpStatus)&&proof.httpStatus>=200&&proof.httpStatus<300&&proof.responseEventId===r.eventId&&present(proof.responseEtag)&&proof.responseEtag===target?.etag&&target.lifecycle==="active"&&target.etag!==r.expectedEtag&&target.opId===r.opId&&eq(target.fields,r.desired)&&targetIdentity(target,r)&&target.matchingCount===1&&complete(target))return result("ACK_APPLIED_OBSERVED",true);
+ // 同一可信2xx响应的历史事实独立于最新目标可用态；只允许旧的严格活动匹配提升业务观察。
+ if(Number.isInteger(proof.httpStatus)&&proof.httpStatus>=200&&proof.httpStatus<300&&proof.responseEventId===r.eventId&&present(proof.responseEtag)){
+  const ack=(liveStatus,attemptOutcome="UNKNOWN")=>result(attemptOutcome,true,"ACK_2XX_BOUND",liveStatus);
+  if(!complete(target))return ack("TARGET_UNVERIFIED_POST_ACK");
+  if(!targetIdentity(target,r)||target.matchingCount!==1)return ack("TARGET_IDENTITY_UNVERIFIED_POST_ACK");
+  if(["cancelled","deleted","completed","missing"].includes(target.lifecycle))return ack("TARGET_NOT_ACTIVE_POST_ACK");
+  if(target.lifecycle!=="active"||!present(target.etag))return ack("TARGET_UNVERIFIED_POST_ACK");
+  if(proof.responseEtag!==target.etag||target.etag===r.expectedEtag||target.opId!==r.opId||!eq(target.fields,r.desired))return ack("SUPERSEDED_OR_DRIFTED_POST_ACK");
+  return ack("ACTIVE_MATCH","ACK_APPLIED_OBSERVED");
+ }
  return result("UNKNOWN",false);
 }
 export function runAttemptEvidence(){
@@ -146,11 +155,16 @@ export function runAttemptEvidence(){
  ["超时、等待或脚本终止即使etag旧值也UNKNOWN",()=>!classifyAttempt(r,{...proof,httpStatus:undefined,elapsedMinutes:30,scriptStatus:"TERMINATED"},t).terminal],
  ["新etag只是当前旧条件退休观察，历史未知",()=>{const v=classifyAttempt(r,{...proof,httpStatus:undefined},after);return v.remoteFence==="OLD_ETAG_RETIRED_OBSERVED"&&v.attemptOutcome==="UNKNOWN"&&!v.terminal}],
  ["关联成功并同ID、操作标记、字段、新etag匹配只算观察",()=>classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},after).attemptOutcome==="ACK_APPLIED_OBSERVED"],
- ["取消、删除、失联或未知生命周期的残留字段不能证明发布成功",()=>["cancelled","deleted","missing","unknown","completed",undefined].every(lifecycle=>{const v=classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},{...after,lifecycle});return v.attemptOutcome==="UNKNOWN"&&!v.terminal&&!v.willWrite&&!v.retry&&!v.newPlanAllowed;})],
+ ["取消、删除、失联或未知生命周期的残留字段不能证明发布成功",()=>["cancelled","deleted","missing","unknown","completed",undefined].every(lifecycle=>{const v=classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},{...after,lifecycle});return v.attemptOutcome==="UNKNOWN"&&v.terminal&&v.wireOutcome==="ACK_2XX_BOUND"&&v.liveStatus===(["cancelled","deleted","missing","completed"].includes(lifecycle)?"TARGET_NOT_ACTIVE_POST_ACK":"TARGET_UNVERIFIED_POST_ACK")&&!v.willWrite&&!v.retry&&!v.newPlanAllowed;})],
+ ["2xx已绑定但当前读回缺失/权限不全，不丢传输事实或假称业务成功",()=>[undefined,{...after,permissionComplete:false}].every(t=>{const v=classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},t);return v.terminal&&v.wireOutcome==="ACK_2XX_BOUND"&&v.liveStatus==="TARGET_UNVERIFIED_POST_ACK"&&v.attemptOutcome==="UNKNOWN"&&!v.retry&&!v.newPlanAllowed;})],
+ ["2xx原事件正确但当前身份或重复数错误，保留传输事实不报业务可用",()=>[{...after,marker:"foreign"},{...after,matchingCount:2}].every(t=>{const v=classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},t);return v.terminal&&v.wireOutcome==="ACK_2XX_BOUND"&&v.liveStatus==="TARGET_IDENTITY_UNVERIFIED_POST_ACK"&&v.attemptOutcome==="UNKNOWN"&&!v.willWrite;})],
+ ["2xx后目标etag/字段/操作标记变动，历史已收到而当前偏移",()=>[{...after,etag:"e2"},{...after,fields:["C","D","popup:2"]},{...after,opId:"later"},{...after,etag:"e0"}].every(t=>{const v=classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},t);return v.terminal&&v.wireOutcome==="ACK_2XX_BOUND"&&v.liveStatus==="SUPERSEDED_OR_DRIFTED_POST_ACK"&&v.attemptOutcome==="UNKNOWN"&&!v.retry&&!v.newPlanAllowed;})],
+ ["2xx回执未绑定或缺返回事件身份/etag，不可确证传输终结",()=>[{...proof,httpStatus:200,responseEventId:"other",responseEtag:"e1"},{...proof,httpStatus:200,responseEventId:"E"},{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1",boundResponse:false}].every(p=>{const v=classifyAttempt(r,p,after);return !v.terminal&&v.wireOutcome==="UNKNOWN"&&v.liveStatus==="UNVERIFIED";})],
+ ["已绑定2xx即使人工确认旧版本、声称作废，也不许恢复流程建议新计划",()=>{const source={coverageComplete:true,permissionComplete:true,parseClean:true,sourceId:r.sourceId,occurrence:r.occurrence,version:r.sourceVersion,lifecycle:"active",proposed:fields};const v=recoveryAdvice(r,source,t,{status:"unknown"},{attemptEvidence:{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},operatorConfirmed:true,oldOpRetiredDurable:true,freshOpId:"op2",freshOpIdUnused:true});return v.label==="待人工核对"&&!v.retry&&!v.newPlanAllowed&&!v.willWrite;}],
  ["可靠未发送且无待发送项才可证没发",()=>classifyAttempt(r,{...proof,wireCount:0,durableNoDispatch:true,noPendingDispatch:true},t).attemptOutcome==="NOT_SENT"&&!classifyAttempt(r,{...proof,wireCount:0,durableNoDispatch:true,noPendingDispatch:false},t).terminal],
  ];
  return tests.map(([name,f])=>({name,pass:!!f()}));
 }
 const attemptTests=runAttemptEvidence();
 console.log(JSON.stringify(attemptTests,null,2));
-if(attemptTests.length!==9||attemptTests.some(x=>!x.pass))throw Error("synthetic attempt evidence mismatch");
+if(attemptTests.length!==14||attemptTests.some(x=>!x.pass))throw Error("synthetic attempt evidence mismatch");
