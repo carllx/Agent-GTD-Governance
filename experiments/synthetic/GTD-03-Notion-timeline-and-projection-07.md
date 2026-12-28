@@ -564,3 +564,9 @@ Gemini内部Tasks实际Schema明确仅6工具，无get_task、墓碑、清单/�
 - 实际只读当前六条隔离源 schema（15字段，原业务字段与两判断；无可写操作键、无 unique_id 字段、无新建客户端来源键）。使用既有无过滤默认视图，查询只投影标题，`archive_status=all`、page_size=2，同一游标链实际3页 2/2/2，has_more=true/true/false，6个非重复页面身份；另一次同一视图 active/page_size=100 得6个同身份。**这是小夹具分页与去重读回 E1**；没有已归档记录样本，不能声称已读归档/删除墓碑，查询未返回 request_status，不代表跨大库或并发数据完整。
 - 实际 Dot `notion_create_pages`工具声明支持父 data_source_id、properties、content、模板/异步等，未见明确幂等键/客户端指定页面ID；官方[Create page](https://developers.notion.com/reference/post-page)未见幂等键，官方[Unique ID](https://developers.notion.com/reference/page-property-values#unique-id)是服务端分配、不可预写，多个重复对象仍各有不同编号。官方[Search limitations](https://developers.notion.com/reference/search-optimizations-and-limitations)指出索引滞后/非完整盘点，应查询精确数据源。官方[Query large data sources](https://developers.notion.com/guides/data-apis/query-large-data-sources) REST单查询上限10000，可能has_more=false却request_status=incomplete；按created_time窗口、重叠边界按ID去重。不推断当前MCP一定有该限制，亦不把未返回request_status当真正全量承诺。
 - 最薄安全路径：明确用户管理意图＋实际有权宿主＋已确认目标源；为每个独立动作保留私有操作收据（源命名空间、行动键、范围、结果、已返回的页面身份），仅单一执行者新建一次。成功按返回身份精确fetch；异步未终止或超时未知先查原操作，按原身份或可核操作标记在已确认源里找，仅同标题/日期候选不够；零命中、分页未证完整、源不可读、无跨宿主操作键或多个候选均不得盲重试、换源、删重或冒称成功。没有天然唯一约束、持久私有收据或共享协调条件，不能宣称双宿主自动幂等；后续若确需实写，先单独确定最小虚构新建测试范围；不加字段、不写六条、无权限扩张。本轮未触碰真实事务、未部署、未重复冻结机制。
+
+### 2026-12-28 20:30｜分类完成后甘特与风险视图不失联（G2/G3）
+
+用户实际完成六条双属性判断后，本轮针对“退出待分析是否连带丢失排期/风险/无日期的行动”做真实只读交叉核验。既有同源默认表、风险表、甘特分别返回完整6/6/6，所有身份完全对应；两判断均非空6条。风险表与甘特的每一个排期公式引用均与默认表同身份引用相等（6/6），既有两保存视图过滤仍仅排除已完成，不按重要性/紧迫性/旧分类筛；甘特按计划且 showTable=true，5条有计划，1条无计划也在甘特视图的查询结果内。此前已核待分析0条，此后仍不需要复制/新增视图来找回分类完成的任务。
+
+证据层级E1：真实连接器只读结果及配置，不是浏览器实际界面确认，无计划条目是否在可视“无日期”区呈现、左栏实际提示文字、手机触控与两端调整、风险实时计算仍未验；公式结果接口只回不透明引用，不能用身份相同推定计算值正常。未改任何已有事项、列、视图或授权；无新数据或重复冻结测试。下一步在用户Mac实际在线且不干扰时验证上述展示，避免因设备不可达停#6。
