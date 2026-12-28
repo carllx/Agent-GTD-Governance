@@ -130,7 +130,7 @@ export function classifyAttempt(r,proof,target){
  if(proof.durableNoDispatch===true&&proof.wireCount===0&&proof.noPendingDispatch===true)return result("NOT_SENT",true);
  if(proof.method!=="PATCH"||proof.wireCount!==1||proof.noImplicitRetry!==true||proof.boundResponse!==true||proof.noPendingDispatch!==true||!present(proof.wireId)||proof.responseWireId!==proof.wireId||proof.ifMatch!==r.expectedEtag)return result("UNKNOWN",false);
  if(proof.httpStatus===412&&proof.errorReason==="conditionNotMet")return result("DEFINITIVE_REJECTED",true);
- if(Number.isInteger(proof.httpStatus)&&proof.httpStatus>=200&&proof.httpStatus<300&&proof.responseEventId===r.eventId&&present(proof.responseEtag)&&proof.responseEtag===target?.etag&&target.etag!==r.expectedEtag&&target.opId===r.opId&&eq(target.fields,r.desired)&&targetIdentity(target,r)&&target.matchingCount===1&&complete(target))return result("ACK_APPLIED_OBSERVED",true);
+ if(Number.isInteger(proof.httpStatus)&&proof.httpStatus>=200&&proof.httpStatus<300&&proof.responseEventId===r.eventId&&present(proof.responseEtag)&&proof.responseEtag===target?.etag&&target.lifecycle==="active"&&target.etag!==r.expectedEtag&&target.opId===r.opId&&eq(target.fields,r.desired)&&targetIdentity(target,r)&&target.matchingCount===1&&complete(target))return result("ACK_APPLIED_OBSERVED",true);
  return result("UNKNOWN",false);
 }
 export function runAttemptEvidence(){
@@ -146,10 +146,11 @@ export function runAttemptEvidence(){
  ["超时、等待或脚本终止即使etag旧值也UNKNOWN",()=>!classifyAttempt(r,{...proof,httpStatus:undefined,elapsedMinutes:30,scriptStatus:"TERMINATED"},t).terminal],
  ["新etag只是当前旧条件退休观察，历史未知",()=>{const v=classifyAttempt(r,{...proof,httpStatus:undefined},after);return v.remoteFence==="OLD_ETAG_RETIRED_OBSERVED"&&v.attemptOutcome==="UNKNOWN"&&!v.terminal}],
  ["关联成功并同ID、操作标记、字段、新etag匹配只算观察",()=>classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},after).attemptOutcome==="ACK_APPLIED_OBSERVED"],
+ ["取消、删除、失联或未知生命周期的残留字段不能证明发布成功",()=>["cancelled","deleted","missing","unknown","completed",undefined].every(lifecycle=>{const v=classifyAttempt(r,{...proof,httpStatus:200,responseEventId:"E",responseEtag:"e1"},{...after,lifecycle});return v.attemptOutcome==="UNKNOWN"&&!v.terminal&&!v.willWrite&&!v.retry&&!v.newPlanAllowed;})],
  ["可靠未发送且无待发送项才可证没发",()=>classifyAttempt(r,{...proof,wireCount:0,durableNoDispatch:true,noPendingDispatch:true},t).attemptOutcome==="NOT_SENT"&&!classifyAttempt(r,{...proof,wireCount:0,durableNoDispatch:true,noPendingDispatch:false},t).terminal],
  ];
  return tests.map(([name,f])=>({name,pass:!!f()}));
 }
 const attemptTests=runAttemptEvidence();
 console.log(JSON.stringify(attemptTests,null,2));
-if(attemptTests.length!==8||attemptTests.some(x=>!x.pass))throw Error("synthetic attempt evidence mismatch");
+if(attemptTests.length!==9||attemptTests.some(x=>!x.pass))throw Error("synthetic attempt evidence mismatch");
