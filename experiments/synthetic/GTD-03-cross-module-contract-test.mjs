@@ -92,7 +92,7 @@ console.log(JSON.stringify(result,null,2));
 if(result.results.length!==8||result.results.some(x=>!x.pass))throw Error("synthetic contract mismatch");
 
 
-// 完成到开始（Finish-to-Start, FS）零滞后研究门：验证目标的依赖连通分量；非真实CAS、非排程器。
+// 完成到开始（Finish-to-Start, FS）零滞后研究门：验证目标的有向祖先与后继范围；非真实CAS、非排程器。
 // 仅抽取冻结原型已知纯函数，不运行浏览器交互或外部代码。
 function frozenGraph(html){
  const part=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);if(i<0||j<0)throw Error("冻结函数边界缺失");return html.slice(i,j)};
@@ -119,15 +119,18 @@ export function graphBridge(validate,baseRows,approvedRows,currentRows,request,p
   const rows=currentRows.map(x=>x.id===current.id?{...x,plan_start:candidate.next.start,plan_end:candidate.next.end,hard_deadline:candidate.next.cutoff}:x);
   const n=rows.find(x=>x.id===current.id);
   const allEdges=rows.flatMap(x=>(x.dependencies||[]).map(d=>[d,x.id]));
-  // 保守安全门仅核验目标所在依赖连通分量（包括跨项目边）；无关分量不阻塞。
-  // 不是禁止本地修订草案，也不要求自动修复已有远端冲突。
-  const neighbors=new Map();
-  for(const [a,b] of allEdges){if(!neighbors.has(a))neighbors.set(a,[]);if(!neighbors.has(b))neighbors.set(b,[]);neighbors.get(a).push(b);neighbors.get(b).push(a);}
-  const relevant=new Set([n.id]),queue=[n.id];
-  for(let i=0;i<queue.length;i++)for(const id of neighbors.get(queue[i])||[])if(!relevant.has(id)){relevant.add(id);queue.push(id);}
+  // 只检查目标因果链（祖先和后继分别遍历，不在汇合节点折返至无关支路）。
+  // 其他已知支路留为范围外边，不能宣称整个项目可发布。
+  const incoming=new Map(),outgoing=new Map();
+  for(const [a,b] of allEdges){if(!incoming.has(b))incoming.set(b,[]);if(!outgoing.has(a))outgoing.set(a,[]);incoming.get(b).push(a);outgoing.get(a).push(b);}
+  const walk=adj=>{const seen=new Set([n.id]),q=[n.id];for(let i=0;i<q.length;i++)for(const id of adj.get(q[i])||[])if(!seen.has(id)){seen.add(id);q.push(id);}return q;};
+  const queue=[...new Set([...walk(incoming),...walk(outgoing)])],relevant=new Set(queue);
+  const deferredEdges=allEdges.filter(([a,b])=>relevant.has(a)!==relevant.has(b));
   const edges=allEdges.filter(([a,b])=>relevant.has(a)&&relevant.has(b));
   const exact=x=>profileTime(x)!==null&&Number.isFinite(parseInstant(x));
   const byId=new Map(rows.map(x=>[x.id,x]));
+  // 已声称闭合图却没有边端记录属于覆盖矛盾，不按已知并行草案处理。
+  if(deferredEdges.some(([a,b])=>!byId.has(a)||!byId.has(b)))return hold("RELATED_TIME_OR_LIFECYCLE_UNKNOWN");
   for(const id of relevant){const x=byId.get(id);if(!x||x.status!=="active"||!exact(x.plan_start)||!exact(x.plan_end)||parseTime(x.plan_start).epochMs>=parseTime(x.plan_end).epochMs)return hold("RELATED_TIME_OR_LIFECYCLE_UNKNOWN");}
   if(edges.some(([a,b])=>a===b))return hold("SELF_DEPENDENCY");
   // Kahn 拓扑检查；循环不能靠时间顺延或静默跳边消失。
@@ -138,8 +141,9 @@ export function graphBridge(validate,baseRows,approvedRows,currentRows,request,p
   if(ready.length!==queue.length)return hold("DEPENDENCY_CYCLE");
   if(n.hard_deadline!==null&&!exact(n.hard_deadline))return hold("CUTOFF_PROFILE_UNKNOWN");
   if(n.hard_deadline!==null&&parseTime(n.plan_end).epochMs>parseTime(n.hard_deadline).epochMs)return hold("CUTOFF_CONFLICT");
-  if(findings(rows.filter(x=>relevant.has(x.id))).some(f=>f.key.startsWith("dep:")))return hold("DEPENDENCY_CONFLICT_OR_UNKNOWN");
-  return {state:"DEPENDENCY_CANDIDATE",willWrite:false,sourceCAS:false};
+  const scopedRows=rows.filter(x=>relevant.has(x.id)).map(x=>({...x,dependencies:(x.dependencies||[]).filter(d=>relevant.has(d))}));
+  if(findings(scopedRows).some(f=>f.key.startsWith("dep:")))return hold("DEPENDENCY_CONFLICT_OR_UNKNOWN");
+  return {state:"DEPENDENCY_CANDIDATE",dependencyScope:"TARGET_ANCESTORS_DESCENDANTS",deferredEdges,willWrite:false,sourceCAS:false,canAutoPublish:false};
  }catch{return hold("INVALID_GRAPH");}
 }
 export function runGraph(entrySource,html){
@@ -170,16 +174,20 @@ export function runGraph(entrySource,html){
  ["二跳冲突不可宣称整个依赖链候选可用",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T14:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).reason==="DEPENDENCY_CONFLICT_OR_UNKNOWN"],
  ["二跳合法且不相关D→D2原有未知不阻塞",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).state==="DEPENDENCY_CANDIDATE"],
  ["二跳缺另一前置关系不得遗漏",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C","MISSING"]}]).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
- ["目标外两节点环仍属目标连通分量",()=>call([...modify(rows,"C",{dependencies:["B","X"]}),{id:"X",status:"active",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).reason==="DEPENDENCY_CYCLE"],
+ ["目标后继两节点环仍属有向范围",()=>call([...modify(rows,"C",{dependencies:["B","X"]}),{id:"X",status:"active",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).reason==="DEPENDENCY_CYCLE"],
  ["二跳非活动节点不能假称已完成事实",()=>call([...rows,{id:"X",status:"cancelled",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
  ["无关分量出现循环仍可生成无写候选",()=>call([...modify(rows,"D",{dependencies:["D2"]})]).state==="DEPENDENCY_CANDIDATE"],
+ ["汇合并行支路U未排期不误阻B，交叉边明确未验",()=>{const r=call([...modify(rows,"C",{dependencies:["B","U"]}),{id:"U",status:"active",plan_start:null,plan_end:null}]);return r.state==="DEPENDENCY_CANDIDATE"&&eq(r.deferredEdges,[["U","C"]])&&r.dependencyScope==="TARGET_ANCESTORS_DESCENDANTS"&&!r.canAutoPublish; }],
+ ["直接汇合目标B的未知前置U必须阻断",()=>call([...modify(rows,"B",{dependencies:["U"]}),{id:"U",status:"active",plan_start:null,plan_end:null}]).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
+ ["共享祖先的并行后继未排期不误阻B",()=>{const a={id:"V",status:"active",plan_start:"2027-01-05T09:00:00+08:00",plan_end:"2027-01-05T10:00:00+08:00"};const r=call([...modify(rows,"B",{dependencies:["V"]}),a,{id:"U",status:"active",plan_start:null,plan_end:null,dependencies:["V"]}]);return r.state==="DEPENDENCY_CANDIDATE"&&eq(r.deferredEdges,[["V","U"]]);}],
+ ["汇合前置缺失记录仍是覆盖矛盾，非已知并行草案",()=>call(modify(rows,"C",{dependencies:["B","U"]})).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
  ];
  return tests.map(([name,f])=>({name,pass:!!f()}));
 }
 
 const graphTests=runGraph(a,readFileSync(new URL('./GTD-03-projection-v1.html',import.meta.url),'utf8'));
 console.log(JSON.stringify(graphTests,null,2));
-if(graphTests.length!==17||graphTests.some(x=>!x.pass))throw Error('synthetic graph bridge mismatch');
+if(graphTests.length!==21||graphTests.some(x=>!x.pass))throw Error('synthetic graph bridge mismatch');
 
 
 // Notion REST 读取契约（合成响应，不请求真实服务）。
