@@ -21,7 +21,15 @@ export function review(p){
   const extra={followup:followupDue.length?"WAITING_FOLLOWUP_DUE":followupUnknown.length?"WAITING_FOLLOWUP_UNKNOWN":waits.length?"WAITING_FOLLOWUP_NOT_DUE":"NOT_APPLICABLE",followupDue,followupUnknown};
   const confirmedNext=p.currentActions.filter(x=>x.kind==="next"&&x.clarified===true&&x.predecessorsConfirmed===true);
   if(confirmedNext.length)return {...base,...extra,path:"HAS_CONFIRMED_NEXT_ACTION",action:"PRESENT_EXISTING_ID",nextIds:confirmedNext.map(x=>x.id)};
-  if(waits.length||p.currentActions.some(x=>x.kind==="calendar"&&x.confirmed===true))return {...base,...extra,path:"HAS_WAITING_OR_COMMITMENT",action:followupDue.length?"PROPOSE_EXISTING_FOLLOWUP_NOT_SEND":"DO_NOT_CREATE_DUPLICATE"};
+  // 日历事件即使仍存在或过去曾确认，也不证明当前项目仍有推进路径。
+  // 这里只接受已确认的当前/未来精确占时发生期；日级、疑似取消或未知端点交给澄清，
+  // 绝不因未证路径重建既有事件或自动完成项目。
+  const currentCommitment=p.currentActions.some(x=>{
+    if(x.kind!=="calendar"||x.confirmed!==true||x.eventLifecycle!=="active")return false;
+    const start=instant(x.startsAt),end=instant(x.endsAt);
+    return Number.isFinite(now)&&Number.isFinite(start)&&Number.isFinite(end)&&!x.startsAt.endsWith("-00:00")&&!x.endsAt.endsWith("-00:00")&&start<end&&end>now;
+  });
+  if(waits.length||currentCommitment)return {...base,...extra,path:"HAS_WAITING_OR_COMMITMENT",action:followupDue.length?"PROPOSE_EXISTING_FOLLOWUP_NOT_SEND":"DO_NOT_CREATE_DUPLICATE"};
   if(p.currentActions.length>0)return {...base,...extra,path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"};
   if(p.allDescendantsComplete===true)return {...base,...extra,path:"NO_CURRENT_PATH_OUTCOME_REVIEW",action:"NO_AUTO_COMPLETE"};
   return {...base,...extra,path:"NO_CURRENT_PATH_CONFIRMED",action:"PROPOSE_MINIMAL_NEXT_ACTION"};
@@ -40,10 +48,14 @@ export function run(fixture){
     {id:"WR08",what:"覆盖完整且明确active、无行动/等待/承诺",input:{...base,project_id:"P3"},expected:{path:"NO_CURRENT_PATH_CONFIRMED",action:"PROPOSE_MINIMAL_NEXT_ACTION"}},
     {id:"WR09",what:"补充E当前发生期已澄清，历史完成不覆盖本期",input:{...base,project_id:"P4",currentActions:[{id:"E",occurrence_id:x("E").occurrence_id,kind:"next",clarified:true,predecessorsConfirmed:true}]},expected:{path:"HAS_CONFIRMED_NEXT_ACTION",nextIds:["E"]}},
     {id:"WR10",what:"明确回顾到期且有下一步，两个信号并存",input:{...base,project_id:"P3",review:{due_at:"2027-01-05T08:00:00+08:00"},currentActions:[{id:"D",kind:"next",clarified:true,predecessorsConfirmed:true}]},expected:{path:"HAS_CONFIRMED_NEXT_ACTION",cadence:"REVIEW_DUE"}},
-    {id:"WR11",what:"已确认Calendar承诺，勿建同义待办",input:{...base,project_id:"P5",currentActions:[{id:"F",kind:"calendar",confirmed:true}]},expected:{path:"HAS_WAITING_OR_COMMITMENT",action:"DO_NOT_CREATE_DUPLICATE"}},
+    {id:"WR11",what:"已确认Calendar承诺，勿建同义待办",input:{...base,project_id:"P5",currentActions:[{id:"F",kind:"calendar",confirmed:true,eventLifecycle:"active",startsAt:"2027-01-05T09:00:00+08:00",endsAt:"2027-01-05T10:30:00+08:00"}]},expected:{path:"HAS_WAITING_OR_COMMITMENT",action:"DO_NOT_CREATE_DUPLICATE"}},
     {id:"WR12",what:"实际验证完成当前回顾周期，才认回顾完成；仍不说明业务进度",input:{...base,project_id:"P3",review:{cycle_id:"review-01",due_at:"2027-01-05T08:00:00+08:00",completed_cycle_id:"review-01",completed_at:"2027-01-05T08:30:00+08:00",completion_verified:true}},expected:{cadence:"REVIEW_RECORDED",path:"NO_CURRENT_PATH_CONFIRMED"}},
     {id:"WR13",what:"未来回顾时间/普通更新时间不能冒作本周期已完成",input:{...base,project_id:"P3",review:{cycle_id:"review-01",due_at:"2027-01-05T08:00:00+08:00",completed_cycle_id:"review-01",completed_at:"2027-01-05T09:30:00+08:00",completion_verified:true},updated_at:"2027-01-05T08:55:00+08:00"},expected:{cadence:"REVIEW_DUE"}},
     {id:"WR14",what:"明确已知下一步和等待回访同时保留，不互相覆盖",input:{...base,project_id:"P1",currentActions:[{id:"B",kind:"next",clarified:true,predecessorsConfirmed:true},{id:"P1V",kind:"waiting",waitingConfirmed:true,followupConfirmed:true,followupAt:"2027-01-05T08:00:00+08:00"}]},expected:{path:"HAS_CONFIRMED_NEXT_ACTION",followup:"WAITING_FOLLOWUP_DUE",nextIds:["B"],followupDue:["P1V"]}}
+,
+    {id:"WR16",what:"过去已确认的日历承诺仍存在，不冒充当前推进路径、不复制",input:{...base,project_id:"P5",currentActions:[{id:"past-event",kind:"calendar",confirmed:true,eventLifecycle:"active",startsAt:"2027-01-04T09:00:00+08:00",endsAt:"2027-01-04T10:00:00+08:00"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
+    {id:"WR17",what:"取消或未知状态的未来日历事件不是活跃承诺",input:{...base,project_id:"P5",currentActions:[{id:"cancelled-event",kind:"calendar",confirmed:true,eventLifecycle:"cancelled",startsAt:"2027-01-06T09:00:00+08:00",endsAt:"2027-01-06T10:00:00+08:00"},{id:"unknown-event",kind:"calendar",confirmed:true,startsAt:"2027-01-06T09:00:00+08:00",endsAt:"2027-01-06T10:00:00+08:00"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
+    {id:"WR18",what:"已确认但时间精度未知，保留原路径待澄清而不重复创建",input:{...base,project_id:"P5",currentActions:[{id:"unknown-time",kind:"calendar",confirmed:true,eventLifecycle:"active",startsAt:"2027-01-06",endsAt:"2027-01-07"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}}
   ];
   const out=cases.map(c=>{const actual=review(c.input);return {...c,actual,pass:Object.entries(c.expected).every(([k,v])=>JSON.stringify(actual[k])===JSON.stringify(v))}});
   const actual={sameTitle:x("P1V").title===x("P5V").title,differentID:x("P1V").id!==x("P5V").id,current:x("E").occurrence_id,prior:x("E").history[0].occurrence_id,priorStatus:x("E").history[0].status};
