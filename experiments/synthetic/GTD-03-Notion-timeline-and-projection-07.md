@@ -558,3 +558,9 @@ Gemini内部Tasks实际Schema明确仅6工具，无get_task、墓碑、清单/�
 ### 2026-12-28 晚间｜人类实际体验与读回
 
 用户亲自通过两个独立标签完成分类，明确反馈当前没有发现体验问题。只读查询既有同源全量视图实际仍为6条，全部两维已填写；待分析实际返回0条。早先两条双空已由用户完成判断。该轮证明真实用户可完成分类且退出不删除；不是半填、清空重入、手机触控、同步或风险安全的验收。保留用户现有选择，不代替人改写，不公开单项值或私有ID。下一步在适当授权/体验时核半填保留、清空一维重入与iPhone操作；不等待该局部再推进#6。
+
+### 2026-12-28 20:00｜直接捕获的分页与未知新建回执边界（#6）
+
+- 实际只读当前六条隔离源 schema（15字段，原业务字段与两判断；无可写操作键、无 unique_id 字段、无新建客户端来源键）。使用既有无过滤默认视图，查询只投影标题，`archive_status=all`、page_size=2，同一游标链实际3页 2/2/2，has_more=true/true/false，6个非重复页面身份；另一次同一视图 active/page_size=100 得6个同身份。**这是小夹具分页与去重读回 E1**；没有已归档记录样本，不能声称已读归档/删除墓碑，查询未返回 request_status，不代表跨大库或并发数据完整。
+- 实际 Dot `notion_create_pages`工具声明支持父 data_source_id、properties、content、模板/异步等，未见明确幂等键/客户端指定页面ID；官方[Create page](https://developers.notion.com/reference/post-page)未见幂等键，官方[Unique ID](https://developers.notion.com/reference/page-property-values#unique-id)是服务端分配、不可预写，多个重复对象仍各有不同编号。官方[Search limitations](https://developers.notion.com/reference/search-optimizations-and-limitations)指出索引滞后/非完整盘点，应查询精确数据源。官方[Query large data sources](https://developers.notion.com/guides/data-apis/query-large-data-sources) REST单查询上限10000，可能has_more=false却request_status=incomplete；按created_time窗口、重叠边界按ID去重。不推断当前MCP一定有该限制，亦不把未返回request_status当真正全量承诺。
+- 最薄安全路径：明确用户管理意图＋实际有权宿主＋已确认目标源；为每个独立动作保留私有操作收据（源命名空间、行动键、范围、结果、已返回的页面身份），仅单一执行者新建一次。成功按返回身份精确fetch；异步未终止或超时未知先查原操作，按原身份或可核操作标记在已确认源里找，仅同标题/日期候选不够；零命中、分页未证完整、源不可读、无跨宿主操作键或多个候选均不得盲重试、换源、删重或冒称成功。没有天然唯一约束、持久私有收据或共享协调条件，不能宣称双宿主自动幂等；后续若确需实写，先单独确定最小虚构新建测试范围；不加字段、不写六条、无权限扩张。本轮未触碰真实事务、未部署、未重复冻结机制。
