@@ -118,6 +118,16 @@ export function routeLifecycle(intent,view,proof={}){
  if(view.bindingCount===1&&localTaskAction&&lifecycle!=="active")return out("HOLD_TASK_LIFECYCLE_REVIEW");
  // Alpha只在关联两端独立活动态已核验时提出跨源变更；终态/分歧人工复审，不动独立本地入口。
  if(view.bindingCount===1&&["promote_event","edit_commitment","cancel_event","delete","restore"].includes(intent.action)&&(view.taskLifecycle!=="active"||view.eventLifecycle!=="active"||view.lifecycle!=="active"))return out("HOLD_LINKED_LIFECYCLE_REVIEW");
+ const crossAction=["promote_event","edit_commitment","cancel_event","delete","restore"].includes(intent.action);
+ // 合成适配器证据：双方实际回读的绑定元数据须与当前完整对象元组一致；非空ID、标题或布尔identityMatch不够。
+ const tuple={logicalId:view.logicalId,taskId:view.taskId,calendarId:view.calendarId,eventId:view.eventId,generation:view.generation,occurrence:view.recurring===true?view.occurrence:null};
+ const taskBinding=proof.bindingEvidence?.task,eventBinding=proof.bindingEvidence?.event;
+ const matchesBinding=b=>b&&validId(b.bindingId)&&Object.entries(tuple).every(([k,v])=>Object.hasOwn(b,k)&&b[k]===v);
+ const reciprocal=!!(matchesBinding(taskBinding)&&matchesBinding(eventBinding)&&taskBinding.bindingId===eventBinding.bindingId);
+ if(view.bindingCount===1&&crossAction&&!reciprocal)return out("HOLD_RECIPROCAL_BINDING_UNVERIFIED");
+ // 仅候选提示，未经回读的Calendar状态不作事实宣称；独立本地任务不要求额外跨源确认。
+ const localNotice=view.bindingCount===1?{calendarNotice:"LOCAL_ONLY_CALENDAR_UNCHANGED",calendarObservedState:reciprocal&&["active","cancelled"].includes(view.eventLifecycle)?view.eventLifecycle:"unknown"}:{};
+
  if(lifecycle==="missing_unknown")return out("HOLD_UNKNOWN_NOT_DELETED");
  if(lifecycle==="cancelled"||lifecycle==="deleted"||lifecycle==="completed"){
   if(intent.action!=="restore")return out("HOLD_TERMINAL_NO_RESURRECTION");
@@ -146,7 +156,7 @@ export function routeLifecycle(intent,view,proof={}){
  case "edit_plan":
   if(!view.taskId)return out("HOLD_TASK_IDENTITY");
   if(proof.constraintsPass!==true||proof.conflictingFields===true)return out("HOLD_CONFLICT_KEEP_BOTH");
-  return out("NOTION_LOCAL_CANDIDATE",{sourceCAS:false,calendarMirror:false});
+  return out("NOTION_LOCAL_CANDIDATE",{sourceCAS:false,calendarMirror:false,...localNotice});
  case "edit_commitment":
   if(!view.calendarId||!view.eventId||proof.calendarIdentityComplete!==true)return out("HOLD_CALENDAR_IDENTITY");
   if(proof.conflictingFields===true||proof.constraintsPass!==true)return out("HOLD_CONFLICT_KEEP_BOTH",{preserveCalendar:true});
@@ -155,7 +165,7 @@ export function routeLifecycle(intent,view,proof={}){
   return out("CALENDAR_UPDATE_REVIEW_CANDIDATE",{sourceCAS:false});
  case "complete_task":
   if(!view.taskId)return out("HOLD_TASK_IDENTITY");
-  return out("COMPLETE_THIS_TASK_CANDIDATE",{cancelCalendar:false,cascade:false});
+  return out("COMPLETE_THIS_TASK_CANDIDATE",{cancelCalendar:false,cascade:false,...localNotice});
  case "cancel_event":
   if(!view.calendarId||!view.eventId||proof.calendarIdentityComplete!==true)return out("HOLD_CALENDAR_IDENTITY");
   return out("CANCEL_THIS_EVENT_REVIEW",{completeTask:false,preserveHistory:true});
@@ -165,13 +175,18 @@ export function routeLifecycle(intent,view,proof={}){
  default:return out("HOLD_UNKNOWN_ACTION");
  }
 }
+// 以下仅构造固定合成双端回读；生产必须由两个真实读取提供各自元数据。
+function fixtureBinding(v){
+ const tuple={logicalId:v.logicalId,taskId:v.taskId,calendarId:v.calendarId,eventId:v.eventId,generation:v.generation,occurrence:v.recurring===true?v.occurrence:null,bindingId:"synthetic-binding"};
+ return {task:{...tuple},event:{...tuple}};
+}
 export function runLifecycle(){
  const v={logicalId:"L-C",generation:"g1",lifecycle:"active",bindingCount:0,calendarId:"calendar-test",eventId:"C"};
  const p={isolated:true,permissionsComplete:true,coverageComplete:true,explicitAuthority:true,priorAttempt:"not_sent",singleWriter:true,currentVersion:"s1",calendarIdentityComplete:true,noEquivalent:true,actualCommitment:true,explicitManage:true,constraintsPass:true,legacyInput:base};
  const i={logicalId:"L-C",generation:"g1",opId:"op1",expectedVersion:"s1",intentFingerprint:"fixture-intent"};
  const bound={...v,taskId:"manage-C",bindingCount:1,taskLifecycle:"active",eventLifecycle:"active"};
  const empty={...v,calendarId:null,eventId:null};
- const route=(action,item=v,proof=p,other={})=>routeLifecycle({...i,action,...other},item,proof);
+ const route=(action,item=v,proof=p,other={})=>routeLifecycle({...i,action,...other},item,{bindingEvidence:fixtureBinding(bound),...proof});
  const checks=[
  ["未知动作无法穿过原默认update",()=>decision({...base,action:"unrecognized"})==="NARROW_WRITE_CANDIDATE_REQUIRES_EXPLICIT_AUTH"&&route("unrecognized").state==="HOLD_UNKNOWN_ACTION"],
  ["原delete/restore不是同一个普通更新入口",()=>["delete","restore"].every(action=>decision({...base,action})==="NARROW_WRITE_CANDIDATE_REQUIRES_EXPLICIT_AUTH")&&route("delete").state==="HOLD_DELETE_SCOPE"&&route("restore").state==="HOLD_NOT_TERMINAL"],
@@ -199,13 +214,17 @@ export function runLifecycle(){
  ["活动任务的本地规划不被关联事件取消或聚合状态拦住",()=>{const x=route("edit_plan",{...bound,lifecycle:"cancelled",taskLifecycle:"active",eventLifecycle:"cancelled"});return x.state==="NOTION_LOCAL_CANDIDATE"&&!x.calendarMirror&&!x.willWrite}],
  ["已有绑定但缺端身份不能建新管理任务/事件",()=>route("create_task",{...bound,taskId:null}).state==="HOLD_BINDING_IDENTITY"&&route("create_calendar",{...bound,calendarId:null}).state==="HOLD_BINDING_IDENTITY"],
  ["重复/未知绑定数终态恢复仍阻断",()=>[2,null].every(bindingCount=>route("restore",{...v,lifecycle:"cancelled",bindingCount},{...p,explicitRestore:true,generationUnused:true},{newGeneration:"g2"}).state==="HOLD_BINDING_COUNT")],
+ ["非空但串绑其他事件、错误Calendar或另一侧指纹均拒绝跨源候选",()=>route("edit_commitment",{...bound,eventId:"OTHER"}).state==="HOLD_RECIPROCAL_BINDING_UNVERIFIED"&&route("cancel_event",{...bound,calendarId:"OTHER"}).state==="HOLD_RECIPROCAL_BINDING_UNVERIFIED"&&route("promote_event",bound,{...p,bindingEvidence:{...fixtureBinding(bound),event:{...fixtureBinding(bound).event,bindingId:"OTHER"}}}).state==="HOLD_RECIPROCAL_BINDING_UNVERIFIED"],
+ ["缺任一侧回读，不允许以布尔identityMatch替代绑定证据",()=>route("edit_commitment",bound,{...p,bindingEvidence:null}).state==="HOLD_RECIPROCAL_BINDING_UNVERIFIED"],
+ ["旧代际或错误发生期的绑定标记不得用于更新",()=>{const recurring={...bound,recurring:true,occurrence:"C@1"};const ep=fixtureBinding(recurring);return route("edit_commitment",recurring,{...p,bindingEvidence:{...ep,event:{...ep.event,occurrence:"C@2"}}},{occurrence:"C@1"}).state==="HOLD_RECIPROCAL_BINDING_UNVERIFIED"&&route("edit_commitment",bound,{...p,bindingEvidence:{...fixtureBinding(bound),event:{...fixtureBinding(bound).event,generation:"g0"}}}).state==="HOLD_RECIPROCAL_BINDING_UNVERIFIED"}],
+ ["本地任务拟完成/改期提示日历不联动，无法回读时不虚称日历状态",()=>["complete_task","edit_plan"].every(action=>{const x=route(action,bound);const y=route(action,bound,{...p,bindingEvidence:null});return x.calendarNotice==="LOCAL_ONLY_CALENDAR_UNCHANGED"&&x.calendarObservedState==="active"&&y.calendarNotice==="LOCAL_ONLY_CALENDAR_UNCHANGED"&&y.calendarObservedState==="unknown"&&!x.willWrite&&!y.willWrite})],
  ];
  return checks.map(([name,f])=>({name,pass:!!f()}));
 }
 
 const lifecycleResults=runLifecycle();
 console.log(JSON.stringify(lifecycleResults,null,2));
-if(lifecycleResults.length!==26||lifecycleResults.some(x=>!x.pass))throw Error('synthetic lifecycle routing mismatch');
+if(lifecycleResults.length!==30||lifecycleResults.some(x=>!x.pass))throw Error('synthetic lifecycle routing mismatch');
 
 
 // MVP alpha连续用户旅程：路由只给候选；状态推进来自明确标注的独立虚构观察，不由候选自动写回。
@@ -215,7 +234,7 @@ export function runMvpJourney(){
  const rec=[];
  const chk=(stage,action,v,proof,expected,extra={})=>{
   const intent={action,logicalId:v.logicalId,generation:v.generation,occurrence:v.occurrence,expectedVersion:v.version,opId:stage,intentFingerprint:stage,...extra};
-  const result=routeLifecycle(intent,v,{...p,currentVersion:v.version,...proof});
+  const result=routeLifecycle(intent,v,{...p,currentVersion:v.version,bindingEvidence:v.bindingCount===1?fixtureBinding(v):null,...proof});
   rec.push({stage,expected,actual:result.state,pass:result.state===expected&&["willWrite","retry","deleteAllowed","newEventAllowed","writeSource"].every(k=>result[k]===false),preserveEventId:result.preserveEventId});return result;
  };
  chk("T1","create_calendar",snapshots.event,{},"CALENDAR_ONLY_CANDIDATE");
