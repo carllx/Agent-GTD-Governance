@@ -108,17 +108,24 @@ export function routeLifecycle(intent,view,proof={}){
  if(intent.action==="recover")return out("RECONCILE_READ_ONLY");
  if(!["not_sent","definitively_rejected"].includes(proof.priorAttempt))return out("HOLD_UNKNOWN_NO_RETRY");
  if(proof.singleWriter!==true||typeof intent.expectedVersion!=="string"||!intent.expectedVersion||proof.currentVersion!==intent.expectedVersion)return out("HOLD_VERSION_OR_WRITER");
+ // 映射数应在所有有写入含义的候选（含终态恢复）之前验证，回执/只读恢复仍不写。
+ if(!Number.isInteger(view.bindingCount)||view.bindingCount<0||view.bindingCount>1)return out("HOLD_BINDING_COUNT");
+ const validId=x=>typeof x==="string"&&x.trim().length>0;
+ if(view.bindingCount===1&&![view.taskId,view.calendarId,view.eventId].every(validId))return out("HOLD_BINDING_IDENTITY");
+ const localTaskAction=["expand_task","organize","edit_plan","complete_task"].includes(intent.action);
+ // 已关联不等于共享生命周期：任务本地操作仅检查任务事实，不由会议取消状态覆盖。
+ const lifecycle=view.bindingCount===1&&localTaskAction?view.taskLifecycle:view.lifecycle;
+ if(view.bindingCount===1&&localTaskAction&&lifecycle!=="active")return out("HOLD_TASK_LIFECYCLE_REVIEW");
  // Alpha只在关联两端独立活动态已核验时提出跨源变更；终态/分歧人工复审，不动独立本地入口。
  if(view.bindingCount===1&&["promote_event","edit_commitment","cancel_event","delete","restore"].includes(intent.action)&&(view.taskLifecycle!=="active"||view.eventLifecycle!=="active"||view.lifecycle!=="active"))return out("HOLD_LINKED_LIFECYCLE_REVIEW");
- if(view.lifecycle==="missing_unknown")return out("HOLD_UNKNOWN_NOT_DELETED");
- if(view.lifecycle==="cancelled"||view.lifecycle==="deleted"||view.lifecycle==="completed"){
+ if(lifecycle==="missing_unknown")return out("HOLD_UNKNOWN_NOT_DELETED");
+ if(lifecycle==="cancelled"||lifecycle==="deleted"||lifecycle==="completed"){
   if(intent.action!=="restore")return out("HOLD_TERMINAL_NO_RESURRECTION");
   if(proof.explicitRestore!==true||typeof intent.newGeneration!=="string"||!intent.newGeneration||intent.newGeneration===view.generation||proof.generationUnused!==true)return out("HOLD_RESTORE_GENERATION");
   return out("RESTORE_REVIEW_CANDIDATE",{preserveTombstone:true});
  }
- if(view.lifecycle!=="active")return out("HOLD_LIFECYCLE_UNKNOWN");
+ if(lifecycle!=="active")return out("HOLD_LIFECYCLE_UNKNOWN");
  if(intent.action==="restore")return out("HOLD_NOT_TERMINAL");
- if(!Number.isInteger(view.bindingCount)||view.bindingCount<0||view.bindingCount>1)return out("HOLD_BINDING_COUNT");
  if(["create_task","create_calendar","promote_event"].includes(intent.action)&&proof.priorAttempt!=="not_sent")return out("HOLD_CREATE_ATTEMPT_UNKNOWN");
  switch(intent.action){
  case "create_task":
@@ -188,13 +195,17 @@ export function runLifecycle(){
  ["重同步仅重读，未知操作恢复只读",()=>route("edit_commitment",bound,{...p,tokenExpired:true}).state==="FULL_READ_NO_REMOTE_WRITE"&&route("recover",bound,{...p,priorAttempt:"unknown"}).state==="RECONCILE_READ_ONLY"],
  ["自报已执行或同步回声无同源回执证据不能吞掉新操作",()=>route("promote_event",bound,{...p,sameOpCompleted:true}).state==="HOLD_RECEIPT_IDENTITY"&&route("sync_echo",bound,{...p,knownEcho:true}).state==="HOLD_RECEIPT_IDENTITY"],
  ["缺版本及缺请求尝试状态拒绝",()=>route("edit_plan",bound,{...p,currentVersion:undefined},{expectedVersion:undefined}).state==="HOLD_VERSION_OR_WRITER"&&route("edit_plan",bound,{...p,priorAttempt:undefined}).state==="HOLD_UNKNOWN_NO_RETRY"],
+ ["已关联任务已完成、取消或未知不能被规划/升级/完成候选误放行",()=>["completed","cancelled",undefined].every(taskLifecycle=>["edit_plan","organize","expand_task","complete_task"].every(action=>route(action,{...bound,taskLifecycle},{...p,distinctOutcome:true,graphComplete:true}).state==="HOLD_TASK_LIFECYCLE_REVIEW"))],
+ ["活动任务的本地规划不被关联事件取消或聚合状态拦住",()=>{const x=route("edit_plan",{...bound,lifecycle:"cancelled",taskLifecycle:"active",eventLifecycle:"cancelled"});return x.state==="NOTION_LOCAL_CANDIDATE"&&!x.calendarMirror&&!x.willWrite}],
+ ["已有绑定但缺端身份不能建新管理任务/事件",()=>route("create_task",{...bound,taskId:null}).state==="HOLD_BINDING_IDENTITY"&&route("create_calendar",{...bound,calendarId:null}).state==="HOLD_BINDING_IDENTITY"],
+ ["重复/未知绑定数终态恢复仍阻断",()=>[2,null].every(bindingCount=>route("restore",{...v,lifecycle:"cancelled",bindingCount},{...p,explicitRestore:true,generationUnused:true},{newGeneration:"g2"}).state==="HOLD_BINDING_COUNT")],
  ];
  return checks.map(([name,f])=>({name,pass:!!f()}));
 }
 
 const lifecycleResults=runLifecycle();
 console.log(JSON.stringify(lifecycleResults,null,2));
-if(lifecycleResults.length!==22||lifecycleResults.some(x=>!x.pass))throw Error('synthetic lifecycle routing mismatch');
+if(lifecycleResults.length!==26||lifecycleResults.some(x=>!x.pass))throw Error('synthetic lifecycle routing mismatch');
 
 
 // MVP alpha连续用户旅程：路由只给候选；状态推进来自明确标注的独立虚构观察，不由候选自动写回。
