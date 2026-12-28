@@ -92,7 +92,7 @@ console.log(JSON.stringify(result,null,2));
 if(result.results.length!==8||result.results.some(x=>!x.pass))throw Error("synthetic contract mismatch");
 
 
-// 直接完成到开始（Finish-to-Start, FS）零滞后研究门；并不证明递归依赖或真实CAS。
+// 完成到开始（Finish-to-Start, FS）零滞后研究门：验证目标的依赖连通分量；非真实CAS、非排程器。
 // 仅抽取冻结原型已知纯函数，不运行浏览器交互或外部代码。
 function frozenGraph(html){
  const part=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);if(i<0||j<0)throw Error("冻结函数边界缺失");return html.slice(i,j)};
@@ -118,14 +118,27 @@ export function graphBridge(validate,baseRows,approvedRows,currentRows,request,p
   if(candidate.next.status!=="active")return hold("TARGET_NOT_ACTIVE");
   const rows=currentRows.map(x=>x.id===current.id?{...x,plan_start:candidate.next.start,plan_end:candidate.next.end,hard_deadline:candidate.next.cutoff}:x);
   const n=rows.find(x=>x.id===current.id);
-  const edges=rows.flatMap(x=>(x.dependencies||[]).map(d=>[d,x.id])).filter(e=>e.includes(n.id));
-  const relevant=new Set([n.id,...edges.flat()]);
+  const allEdges=rows.flatMap(x=>(x.dependencies||[]).map(d=>[d,x.id]));
+  // 保守安全门仅核验目标所在依赖连通分量（包括跨项目边）；无关分量不阻塞。
+  // 不是禁止本地修订草案，也不要求自动修复已有远端冲突。
+  const neighbors=new Map();
+  for(const [a,b] of allEdges){if(!neighbors.has(a))neighbors.set(a,[]);if(!neighbors.has(b))neighbors.set(b,[]);neighbors.get(a).push(b);neighbors.get(b).push(a);}
+  const relevant=new Set([n.id]),queue=[n.id];
+  for(let i=0;i<queue.length;i++)for(const id of neighbors.get(queue[i])||[])if(!relevant.has(id)){relevant.add(id);queue.push(id);}
+  const edges=allEdges.filter(([a,b])=>relevant.has(a)&&relevant.has(b));
   const exact=x=>profileTime(x)!==null&&Number.isFinite(parseInstant(x));
-  for(const id of relevant){const x=rows.find(y=>y.id===id);if(!x||x.status!=="active"||!exact(x.plan_start)||!exact(x.plan_end)||parseTime(x.plan_start).epochMs>=parseTime(x.plan_end).epochMs)return hold("RELATED_TIME_OR_LIFECYCLE_UNKNOWN");}
+  const byId=new Map(rows.map(x=>[x.id,x]));
+  for(const id of relevant){const x=byId.get(id);if(!x||x.status!=="active"||!exact(x.plan_start)||!exact(x.plan_end)||parseTime(x.plan_start).epochMs>=parseTime(x.plan_end).epochMs)return hold("RELATED_TIME_OR_LIFECYCLE_UNKNOWN");}
   if(edges.some(([a,b])=>a===b))return hold("SELF_DEPENDENCY");
+  // Kahn 拓扑检查；循环不能靠时间顺延或静默跳边消失。
+  const indegree=new Map(queue.map(id=>[id,0])),out=new Map(queue.map(id=>[id,[]]));
+  for(const [a,b] of edges){indegree.set(b,indegree.get(b)+1);out.get(a).push(b);}
+  const ready=queue.filter(id=>indegree.get(id)===0);
+  for(let i=0;i<ready.length;i++)for(const id of out.get(ready[i])){indegree.set(id,indegree.get(id)-1);if(indegree.get(id)===0)ready.push(id);}
+  if(ready.length!==queue.length)return hold("DEPENDENCY_CYCLE");
   if(n.hard_deadline!==null&&!exact(n.hard_deadline))return hold("CUTOFF_PROFILE_UNKNOWN");
   if(n.hard_deadline!==null&&parseTime(n.plan_end).epochMs>parseTime(n.hard_deadline).epochMs)return hold("CUTOFF_CONFLICT");
-  if(findings(rows).some(f=>f.ids.includes(n.id)&&f.key.startsWith("dep:")))return hold("DEPENDENCY_CONFLICT_OR_UNKNOWN");
+  if(findings(rows.filter(x=>relevant.has(x.id))).some(f=>f.key.startsWith("dep:")))return hold("DEPENDENCY_CONFLICT_OR_UNKNOWN");
   return {state:"DEPENDENCY_CANDIDATE",willWrite:false,sourceCAS:false};
  }catch{return hold("INVALID_GRAPH");}
 }
@@ -154,13 +167,19 @@ export function runGraph(entrySource,html){
  ["第二后继冲突",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T10:30:00+08:00",plan_end:"2027-01-06T13:00:00+08:00",dependencies:["B"]}]).reason==="DEPENDENCY_CONFLICT_OR_UNKNOWN"],
  ["缺前置关系记录",()=>call(modify(rows,"B",{dependencies:["absent"]})).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
  ["后继日期级未知",()=>call(modify(rows,"C",{plan_start:"2027-01-06"})).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
+ ["二跳冲突不可宣称整个依赖链候选可用",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T14:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).reason==="DEPENDENCY_CONFLICT_OR_UNKNOWN"],
+ ["二跳合法且不相关D→D2原有未知不阻塞",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).state==="DEPENDENCY_CANDIDATE"],
+ ["二跳缺另一前置关系不得遗漏",()=>call([...rows,{id:"X",status:"active",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C","MISSING"]}]).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
+ ["目标外两节点环仍属目标连通分量",()=>call([...modify(rows,"C",{dependencies:["B","X"]}),{id:"X",status:"active",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).reason==="DEPENDENCY_CYCLE"],
+ ["二跳非活动节点不能假称已完成事实",()=>call([...rows,{id:"X",status:"cancelled",plan_start:"2027-01-06T15:00:00+08:00",plan_end:"2027-01-06T16:00:00+08:00",dependencies:["C"]}]).reason==="RELATED_TIME_OR_LIFECYCLE_UNKNOWN"],
+ ["无关分量出现循环仍可生成无写候选",()=>call([...modify(rows,"D",{dependencies:["D2"]})]).state==="DEPENDENCY_CANDIDATE"],
  ];
  return tests.map(([name,f])=>({name,pass:!!f()}));
 }
 
 const graphTests=runGraph(a,readFileSync(new URL('./GTD-03-projection-v1.html',import.meta.url),'utf8'));
 console.log(JSON.stringify(graphTests,null,2));
-if(graphTests.length!==11||graphTests.some(x=>!x.pass))throw Error('synthetic graph bridge mismatch');
+if(graphTests.length!==17||graphTests.some(x=>!x.pass))throw Error('synthetic graph bridge mismatch');
 
 
 // Notion REST 读取契约（合成响应，不请求真实服务）。
