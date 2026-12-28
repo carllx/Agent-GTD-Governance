@@ -2,6 +2,20 @@
 function instant(s) {
   return typeof s==="string" && /T/.test(s) && /(Z|[+-]\d{2}:\d{2})$/.test(s) ? Date.parse(s) : NaN;
 }
+// 日级边界仅用于项目路径，不把全天项目换算为小时容量。
+function validCivilDate(s) {
+  if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+  const t=Date.parse(s+"T00:00:00Z");
+  return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===s;
+}
+function asCalendarDay(now,zone){
+  if(!Number.isFinite(now)||typeof zone!=="string"||!zone.trim()||/^[+-]/.test(zone))return null;
+  try {
+    const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now).map(p=>[p.type,p.value]));
+    const day=parts.year+"-"+parts.month+"-"+parts.day;
+    return validCivilDate(day)?day:null;
+  }catch{return null;}
+}
 export function review(p){
   const now=instant(p.as_of),due=instant(p.review?.due_at),finished=instant(p.review?.completed_at);
   let cadence="REVIEW_TIME_UNKNOWN";
@@ -22,10 +36,17 @@ export function review(p){
   const confirmedNext=p.currentActions.filter(x=>x.kind==="next"&&x.clarified===true&&x.predecessorsConfirmed===true);
   if(confirmedNext.length)return {...base,...extra,path:"HAS_CONFIRMED_NEXT_ACTION",action:"PRESENT_EXISTING_ID",nextIds:confirmedNext.map(x=>x.id)};
   // 日历事件即使仍存在或过去曾确认，也不证明当前项目仍有推进路径。
-  // 这里只接受已确认的当前/未来精确占时发生期；日级、疑似取消或未知端点交给澄清，
+  // 只接受独立确认的精确占时或可信日历当地日期范围内/未来的全天承诺；疑似取消或未知端点交给澄清，
   // 绝不因未证路径重建既有事件或自动完成项目。
   const currentCommitment=p.currentActions.some(x=>{
-    if(x.kind!=="calendar"||x.confirmed!==true||x.eventLifecycle!=="active")return false;
+    if(x.kind!=="calendar"||x.confirmed!==true||x.eventLifecycle!=="active"||x.endTimeUnspecified!==false)return false;
+    if(x.allDay===true){
+      // 必须保留源日级类型，按同一源日历可信时区比较排他性结束日。
+      if(x.startsAt!=null||x.endsAt!=null||x.calendarZoneVerified!==true||!validCivilDate(x.startDate)||!validCivilDate(x.endDate)||x.startDate>=x.endDate)return false;
+      const today=asCalendarDay(now,x.calendarTimeZone);
+      return today!==null&&today<x.endDate;
+    }
+    if(x.allDay!==false||x.startDate!=null||x.endDate!=null)return false;
     const start=instant(x.startsAt),end=instant(x.endsAt);
     return Number.isFinite(now)&&Number.isFinite(start)&&Number.isFinite(end)&&!x.startsAt.endsWith("-00:00")&&!x.endsAt.endsWith("-00:00")&&start<end&&end>now;
   });
@@ -48,14 +69,18 @@ export function run(fixture){
     {id:"WR08",what:"覆盖完整且明确active、无行动/等待/承诺",input:{...base,project_id:"P3"},expected:{path:"NO_CURRENT_PATH_CONFIRMED",action:"PROPOSE_MINIMAL_NEXT_ACTION"}},
     {id:"WR09",what:"补充E当前发生期已澄清，历史完成不覆盖本期",input:{...base,project_id:"P4",currentActions:[{id:"E",occurrence_id:x("E").occurrence_id,kind:"next",clarified:true,predecessorsConfirmed:true}]},expected:{path:"HAS_CONFIRMED_NEXT_ACTION",nextIds:["E"]}},
     {id:"WR10",what:"明确回顾到期且有下一步，两个信号并存",input:{...base,project_id:"P3",review:{due_at:"2027-01-05T08:00:00+08:00"},currentActions:[{id:"D",kind:"next",clarified:true,predecessorsConfirmed:true}]},expected:{path:"HAS_CONFIRMED_NEXT_ACTION",cadence:"REVIEW_DUE"}},
-    {id:"WR11",what:"已确认Calendar承诺，勿建同义待办",input:{...base,project_id:"P5",currentActions:[{id:"F",kind:"calendar",confirmed:true,eventLifecycle:"active",startsAt:"2027-01-05T09:00:00+08:00",endsAt:"2027-01-05T10:30:00+08:00"}]},expected:{path:"HAS_WAITING_OR_COMMITMENT",action:"DO_NOT_CREATE_DUPLICATE"}},
+    {id:"WR11",what:"已确认Calendar承诺，勿建同义待办",input:{...base,project_id:"P5",currentActions:[{id:"F",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:false,endTimeUnspecified:false,startsAt:"2027-01-05T09:00:00+08:00",endsAt:"2027-01-05T10:30:00+08:00"}]},expected:{path:"HAS_WAITING_OR_COMMITMENT",action:"DO_NOT_CREATE_DUPLICATE"}},
     {id:"WR12",what:"实际验证完成当前回顾周期，才认回顾完成；仍不说明业务进度",input:{...base,project_id:"P3",review:{cycle_id:"review-01",due_at:"2027-01-05T08:00:00+08:00",completed_cycle_id:"review-01",completed_at:"2027-01-05T08:30:00+08:00",completion_verified:true}},expected:{cadence:"REVIEW_RECORDED",path:"NO_CURRENT_PATH_CONFIRMED"}},
     {id:"WR13",what:"未来回顾时间/普通更新时间不能冒作本周期已完成",input:{...base,project_id:"P3",review:{cycle_id:"review-01",due_at:"2027-01-05T08:00:00+08:00",completed_cycle_id:"review-01",completed_at:"2027-01-05T09:30:00+08:00",completion_verified:true},updated_at:"2027-01-05T08:55:00+08:00"},expected:{cadence:"REVIEW_DUE"}},
     {id:"WR14",what:"明确已知下一步和等待回访同时保留，不互相覆盖",input:{...base,project_id:"P1",currentActions:[{id:"B",kind:"next",clarified:true,predecessorsConfirmed:true},{id:"P1V",kind:"waiting",waitingConfirmed:true,followupConfirmed:true,followupAt:"2027-01-05T08:00:00+08:00"}]},expected:{path:"HAS_CONFIRMED_NEXT_ACTION",followup:"WAITING_FOLLOWUP_DUE",nextIds:["B"],followupDue:["P1V"]}}
 ,
-    {id:"WR16",what:"过去已确认的日历承诺仍存在，不冒充当前推进路径、不复制",input:{...base,project_id:"P5",currentActions:[{id:"past-event",kind:"calendar",confirmed:true,eventLifecycle:"active",startsAt:"2027-01-04T09:00:00+08:00",endsAt:"2027-01-04T10:00:00+08:00"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
-    {id:"WR17",what:"取消或未知状态的未来日历事件不是活跃承诺",input:{...base,project_id:"P5",currentActions:[{id:"cancelled-event",kind:"calendar",confirmed:true,eventLifecycle:"cancelled",startsAt:"2027-01-06T09:00:00+08:00",endsAt:"2027-01-06T10:00:00+08:00"},{id:"unknown-event",kind:"calendar",confirmed:true,startsAt:"2027-01-06T09:00:00+08:00",endsAt:"2027-01-06T10:00:00+08:00"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
-    {id:"WR18",what:"已确认但时间精度未知，保留原路径待澄清而不重复创建",input:{...base,project_id:"P5",currentActions:[{id:"unknown-time",kind:"calendar",confirmed:true,eventLifecycle:"active",startsAt:"2027-01-06",endsAt:"2027-01-07"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}}
+    {id:"WR16",what:"过去已确认的日历承诺仍存在，不冒充当前推进路径、不复制",input:{...base,project_id:"P5",currentActions:[{id:"past-event",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:false,endTimeUnspecified:false,startsAt:"2027-01-04T09:00:00+08:00",endsAt:"2027-01-04T10:00:00+08:00"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
+    {id:"WR17",what:"取消或未知状态的未来日历事件不是活跃承诺",input:{...base,project_id:"P5",currentActions:[{id:"cancelled-event",kind:"calendar",confirmed:true,eventLifecycle:"cancelled",allDay:false,endTimeUnspecified:false,startsAt:"2027-01-06T09:00:00+08:00",endsAt:"2027-01-06T10:00:00+08:00"},{id:"unknown-event",kind:"calendar",confirmed:true,allDay:false,endTimeUnspecified:false,startsAt:"2027-01-06T09:00:00+08:00",endsAt:"2027-01-06T10:00:00+08:00"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
+    {id:"WR18",what:"已确认但时间精度未知，保留原路径待澄清而不重复创建",input:{...base,project_id:"P5",currentActions:[{id:"unknown-time",kind:"calendar",confirmed:true,eventLifecycle:"active",startsAt:"2027-01-06",endsAt:"2027-01-07"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
+    {id:"WR19",what:"占位结束时间仍晚于现在，但不证明当前承诺；显式未知/未返回均保守",input:{...base,currentActions:[{id:"placeholder",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:false,endTimeUnspecified:true,startsAt:"2027-01-05T08:30:00+08:00",endsAt:"2027-01-05T09:30:00+08:00"},{id:"missing",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:false,startsAt:"2027-01-05T08:30:00+08:00",endsAt:"2027-01-05T09:30:00+08:00"}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
+    {id:"WR20",what:"同一源日历还处于全天承诺的当地日期；不按用户时区或UTC提前过期",input:{...base,as_of:"2027-01-05T01:00:00Z",currentActions:[{id:"all-day",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:true,endTimeUnspecified:false,startDate:"2027-01-04",endDate:"2027-01-05",calendarTimeZone:"America/Los_Angeles",calendarZoneVerified:true}]},expected:{path:"HAS_WAITING_OR_COMMITMENT",action:"DO_NOT_CREATE_DUPLICATE"}},
+    {id:"WR21",what:"到了同一源日历排他性结束日，不再把活动算作当前；未来另一时区当天不替代源日历",input:{...base,as_of:"2027-01-05T08:00:00Z",currentActions:[{id:"expired-day",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:true,endTimeUnspecified:false,startDate:"2027-01-04",endDate:"2027-01-05",calendarTimeZone:"America/Los_Angeles",calendarZoneVerified:true}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}},
+    {id:"WR22",what:"无可信源时区、非法日期或混合源日期类型不推断全天承诺",input:{...base,currentActions:[{id:"unknown-zone",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:true,endTimeUnspecified:false,startDate:"2027-01-05",endDate:"2027-01-06"},{id:"invalid-day",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:true,endTimeUnspecified:false,startDate:"2027-02-30",endDate:"2027-03-02",calendarTimeZone:"Asia/Shanghai",calendarZoneVerified:true},{id:"mixed",kind:"calendar",confirmed:true,eventLifecycle:"active",allDay:true,endTimeUnspecified:false,startDate:"2027-01-05",endDate:"2027-01-06",startsAt:"2027-01-05T00:00:00+08:00",endsAt:"2027-01-06T00:00:00+08:00",calendarTimeZone:"Asia/Shanghai",calendarZoneVerified:true}]},expected:{path:"CURRENT_ACTION_UNVERIFIED",action:"CLARIFY_EXISTING_NOT_DUPLICATE"}}
   ];
   const out=cases.map(c=>{const actual=review(c.input);return {...c,actual,pass:Object.entries(c.expected).every(([k,v])=>JSON.stringify(actual[k])===JSON.stringify(v))}});
   const actual={sameTitle:x("P1V").title===x("P5V").title,differentID:x("P1V").id!==x("P5V").id,current:x("E").occurrence_id,prior:x("E").history[0].occurrence_id,priorStatus:x("E").history[0].status};
