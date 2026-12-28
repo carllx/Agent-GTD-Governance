@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>待分析四象限 · 固定合成验证</title>
+<style>
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;color:#1d2935;background:#f6f8fa;margin:0;padding:16px}main{max-width:920px;margin:auto}h1{font-size:25px;margin:0}h2{font-size:19px;margin:0 0 8px}button,select{font:inherit;color:inherit;background:white;border:1px solid #bec8d2;border-radius:8px;padding:9px;min-height:44px}button{cursor:pointer}button[aria-pressed=true]{background:#253b59;color:white}button:focus-visible,select:focus-visible{outline:3px solid #2563eb}p{margin:8px 0}section{background:#fff;border:1px solid #d5dfe8;border-radius:12px;padding:12px;margin:12px 0}.risk{border-left:6px solid #aa2536}.risk button{display:block;margin:5px 0;text-align:left;width:100%}.risk small{display:block;color:#a02232}.matrix{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.q{min-height:100px;padding:8px;border:2px solid transparent;border-radius:10px;background:#f2f6fb;overflow-wrap:anywhere}.q[data-q="0"]{background:#ffe9e6}.q[data-q="1"]{background:#e6efff}.q[data-q="2"]{background:#fff2d6}.q[data-q="3"]{background:#eef3ed}.q button{width:100%;text-align:left}.q button:disabled{opacity:.65}.q h3{margin:0;font-size:15px}.card{padding:8px;border:1px solid #cbd5df;border-radius:8px;background:white;margin:5px 0;overflow-wrap:anywhere}.card button{width:100%;text-align:left}.card.selected{outline:2px solid #2563eb}.card small{display:block}.over{outline:3px solid #2563eb}.tabs{display:flex;gap:8px;flex-wrap:wrap}#review{max-width:100%;width:100%}#feedback{min-height:24px;color:#124c36}small{color:#4e5d69}@media(max-width:420px){body{padding:8px}section{padding:8px}.q{padding:5px}.q h3{font-size:13px}.q button{padding:6px}.card{padding:5px}}
+</style><main>
+<header><h1>四象限 · 决策工作台</h1><p><small>仅固定虚构数据，离线研究；不连接 Notion 或 Google Calendar，不保存。</small></p></header>
+<div class="tabs"><button id="tasks" aria-pressed="true">任务</button><button id="projects" aria-pressed="false">项目</button></div>
+<section class="risk"><h2>高风险（所有层级）</h2><div id="risk"></div><small>客观风险独立于人为分类；须分析的高风险只在这里列出一次，直接点击可分类。未核查完整风险，不以空列表表示安全。</small></section>
+<section><h2>待分析 <span id="pendingCount"></span></h2><p><small>选一张卡，再点象限；桌面也可直接拖入。已分类事项不挤占待分析。</small></p><div id="pending"></div>
+<label for="review">重新分析已分类事项</label><select id="review"><option value="">选择事项…</option></select></section>
+<section><h2>选择分类</h2><p id="selected" aria-live="polite">尚未选中事项</p><div class="matrix" id="matrix"></div><p id="feedback" role="status"></p><button id="finish">结束本轮 · 收起已分类</button></section>
+<details><summary>全部记录（验证专用）</summary><pre id="snapshot" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
+</main>
+<script type="application/json" id="fixture">{"fixture_id":"GTD-03-5P-V1","synthetic":true,"version":1,"as_of":"2027-01-05T09:00:00+08:00","timezone":"Asia/Shanghai","说明":"虚构数据，不映射真实个人账户。48h 紧迫性阈值仅供可比试验，不代表科学最优或已批准规则。保留独立硬截止、计划日期、人工重要性。实际操作账户、连接应用、导入或创建私有工作区前须另获用户许可。","trial_urgency_threshold_hours":48,"items":[{"id":"P1","kind":"project","title":"虚构展册","parent_id":null,"importance":"high","status":"active","plan_start":"2027-01-05","plan_end":"2027-01-07","hard_deadline":"2027-01-07T12:00:00+08:00"},{"id":"P1S","kind":"subproject","title":"印前","parent_id":"P1","status":"active","plan_start":"2027-01-05","plan_end":"2027-01-06","hard_deadline":null},{"id":"A","kind":"task","title":"文字校对","parent_id":"P1S","status":"completed","plan_start":"2027-01-04","plan_end":"2027-01-04","hard_deadline":null},{"id":"B","kind":"task","title":"图版定稿","parent_id":"P1S","status":"active","plan_start":"2027-01-05T13:00:00+08:00","plan_end":"2027-01-05T15:00:00+08:00","hard_deadline":"2027-01-06T12:00:00+08:00"},{"id":"B1","kind":"subtask","title":"核尺寸","parent_id":"B","status":"active","plan_start":null,"plan_end":null,"hard_deadline":null},{"id":"P1V","kind":"task","title":"确认版本","parent_id":"P1","status":"active","plan_start":null,"plan_end":null,"hard_deadline":null},{"id":"P2","kind":"project","title":"示例活动物料","parent_id":null,"importance":"low","status":"active","plan_start":"2027-01-06","plan_end":"2027-01-06","hard_deadline":"2027-01-06T18:00:00+08:00"},{"id":"C","kind":"task","title":"送印","parent_id":"P2","status":"active","plan_start":"2027-01-06T13:00:00+08:00","plan_end":"2027-01-06T15:00:00+08:00","hard_deadline":"2027-01-06T18:00:00+08:00","dependencies":["B"]},{"id":"P3","kind":"project","title":"虚构长期研究","parent_id":null,"importance":"high","status":"active","plan_start":"2027-01-12","plan_end":"2027-01-20","hard_deadline":"2027-01-30"},{"id":"D","kind":"task","title":"查资料","parent_id":"P3","status":"active","plan_start":null,"plan_end":null,"hard_deadline":null},{"id":"D2","kind":"task","title":"确认方案","parent_id":"P3","status":"active","plan_start":"2027-01-19","plan_end":"2027-01-20","hard_deadline":null,"dependencies":["D"]},{"id":"P4","kind":"project","title":"示例例行维护","parent_id":null,"importance":"low","status":"active","plan_start":null,"plan_end":null,"hard_deadline":null},{"id":"E","kind":"task","title":"每周归档","parent_id":"P4","status":"active","recurrence":"weekly_tuesday","occurrence_id":"E@2027-01-05","history":[{"occurrence_id":"E@2026-12-29","status":"completed"}],"plan_start":"2027-01-05","plan_end":"2027-01-05","hard_deadline":null},{"id":"P5","kind":"project","title":"示例紧急交付","parent_id":null,"importance":"high","status":"active","plan_start":"2027-01-05T09:00:00+08:00","plan_end":"2027-01-05T10:30:00+08:00","hard_deadline":"2027-01-05T11:00:00+08:00","effective_urgency":"urgent","last_agent_applied":"urgent","override_lock":false},{"id":"F","kind":"task","title":"提交样稿","parent_id":"P5","status":"active","plan_start":"2027-01-05T09:00:00+08:00","plan_end":"2027-01-05T10:30:00+08:00","hard_deadline":"2027-01-05T11:00:00+08:00"},{"id":"P5V","kind":"task","title":"确认版本","parent_id":"P5","status":"active","plan_start":null,"plan_end":null,"hard_deadline":null}]}</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), source=JSON.parse($('fixture').textContent), rows=structuredClone(source.items);
+const project=r=>['project','subproject'].includes(r.kind), done=r=>['completed','cancelled','canceled'].includes(r.status), id=r=>r.id, classified=r=>['high','low'].includes(r.importance)&&['urgent','not_urgent'].includes(r.effective_urgency);
+const labels=[['high','urgent','重要 · 紧急'],['high','not_urgent','重要 · 不紧急'],['low','urgent','不重要 · 紧急'],['low','not_urgent','不重要 · 不紧急']];
+const ms=s=>typeof s==='string'&&s.includes('T')?Date.parse(s):NaN, now=ms(source.as_of);
+// 独立只核对夹具中已知的精确截止、越期及前置未排期；不发明全风险覆盖。
+function risks(r){const out=[],deadline=ms(r.hard_deadline),end=ms(r.plan_end);
+ if(Number.isFinite(deadline)&&deadline-now<=2*3600000)out.push('硬截止临近或已过（夹具 2h）');
+ if(Number.isFinite(deadline)&&Number.isFinite(end)&&end>deadline)out.push('计划超过硬截止');
+ for(const s of rows.filter(x=>!done(x))){if((s.dependencies||[]).includes(r.id)&&s.plan_start&&!r.plan_start)out.push('未排期，阻塞 '+s.title)}
+ for(const dep of r.dependencies||[]){const p=rows.find(x=>x.id===dep);if(!p||(!done(p)&&!p.plan_end))out.push('前置未排期')}
+ return out;
+}
+let scope='tasks',selected=null,session=new Set(),manual=new Set();
+const visible=r=>!done(r)&&(scope==='projects'?project(r):!project(r));
+const pending=r=>visible(r)&&(manual.has(r.id)||(r.status==='active'&&!r.explicitlyDeferred&&(!classified(r)||r.reviewRequired===true)))&&!session.has(r.id)&&!risks(r).length;
+function choose(k){const r=rows.find(x=>x.id===k);if(!r||!visible(r))return;selected=k;if(classified(r))manual.add(k);render();if(typeof matchMedia==='function'&&matchMedia('(max-width: 700px)').matches)$('selected').scrollIntoView({block:'start'})}
+function apply(k,q){if(!Number.isInteger(q)||q<0||q>=labels.length)return;const r=rows.find(x=>x.id===k);if(!r||!visible(r)||(!pending(r)&&!risks(r).length&&!session.has(k)))return;
+ const [i,u,l]=labels[q];r.importance=i;r.effective_urgency=u;r.override_lock=true; // 显式人工判断；风险事实不改。
+ manual.delete(k);session.add(k);selected=null;render();$('feedback').textContent=r.title+' 已归入 '+l+'，原任务保留。'}
+function el(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
+function card(r){const c=el('div','');c.className='card'+(r.id===selected?' selected':'');c.dataset.id=r.id;c.draggable=true;
+ c.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',r.id);e.dataTransfer.effectAllowed='move'});
+ const b=el('button',r.title);b.setAttribute('aria-label','选择 '+r.title+' '+r.id);b.onclick=()=>choose(r.id);c.append(b);
+ const parent=rows.find(x=>x.id===r.parent_id);if(parent)c.append(el('small','归属：'+parent.title));return c}
+function render(){
+ const pr=scope==='projects';$('tasks').setAttribute('aria-pressed',String(!pr));$('projects').setAttribute('aria-pressed',String(pr));
+ const riskRows=rows.filter(r=>!done(r)&&risks(r).length);$('risk').replaceChildren(...riskRows.map(r=>{const b=el('button',(project(r)?'项目：':'任务：')+r.title);b.dataset.id=r.id;b.append(el('small',(!classified(r)?'待分析 · ':'')+risks(r).join('；')));b.onclick=()=>{scope=project(r)?'projects':'tasks';choose(r.id)};return b}));if(!riskRows.length)$('risk').append(el('p','暂无已知高风险（覆盖不全）'));
+ const pool=rows.filter(pending);$('pendingCount').textContent='('+pool.length+')';$('pending').replaceChildren(...pool.map(card));if(!pool.length)$('pending').append(el('p','本层级暂无待分析事项'));
+ $('review').replaceChildren(el('option','选择事项…'));$('review').firstChild.value='';for(const r of rows.filter(x=>visible(x)&&classified(x)&&!session.has(x.id)&&!manual.has(x.id))){const op=el('option',r.title+' · '+r.id);op.value=r.id;$('review').append(op)}
+ $('selected').textContent=selected?'已选：'+rows.find(r=>r.id===selected).title:'尚未选中事项';
+ $('matrix').replaceChildren(...labels.map(([i,u,l],q)=>{const box=el('div','');box.className='q';box.dataset.q=q;const b=el('button',l);b.disabled=!selected;b.onclick=()=>apply(selected,q);box.append(b);box.addEventListener('dragover',e=>{e.preventDefault();box.classList.add('over')});box.addEventListener('dragleave',()=>box.classList.remove('over'));box.addEventListener('drop',e=>{e.preventDefault();box.classList.remove('over');apply(e.dataTransfer.getData('text/plain'),q)});
+ for(const r of rows.filter(x=>visible(x)&&session.has(x.id)&&x.importance===i&&x.effective_urgency===u))box.append(card(r));return box}));
+ $('snapshot').textContent=JSON.stringify(rows,null,2)
+}
+for(const s of ['tasks','projects'])$(s).onclick=()=>{scope=s;selected=null;render()};
+$('review').onchange=e=>{if(e.target.value)choose(e.target.value)};
+$('finish').onclick=()=>{session.clear();manual.clear();selected=null;render();$('feedback').textContent='本轮已收起。原任务、分类及独立风险保留。'};
+render();
+</script></html>
