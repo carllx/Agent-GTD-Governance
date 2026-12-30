@@ -14,11 +14,14 @@ function classifyRoute(i){
 function validOp(i){return i&&str(i.sourceScope)&&str(i.targetScope)&&classifyRoute(i).state==='NOTION_BIND_CANDIDATE'&&str(i.opId)&&str(i.sourceVersion)&&str(i.targetContainer)&&str(i.fingerprint)&&Array.isArray(i.desired)&&i.desired.length===2&&str(i.desired[0])&&(i.desired[1]===null||str(i.desired[1]));}
 // null 是明确无日期；空字符串、缺失或其他类型不得伪造日期。
 function validReceipt(r){if(!r||!validOp(r.intent))return false;const own=k=>Object.prototype.hasOwnProperty.call(r,k);switch(r.stage){case 'SUBMITTED':case 'UNKNOWN_HOLD':return !own('id')&&!own('version');case 'ACKED':return str(r.id)&&!own('version');case 'RECONCILED':return str(r.id)&&str(r.version);default:return false;}}
+// Google Tasks REST supports cross-list moves; same opaque task ID in another list is ambiguous, not an automatic rebind.
+function crossListAlias(a,b){return a.sourceScope===b.sourceScope&&a.source[0]==='google-tasks-rest'&&b.source[0]==='google-tasks-rest'&&a.source[2]===b.source[2]&&a.source[1]!==b.source[1];}
 function fp(i){return JSON.stringify([i.sourceScope,i.targetScope,i.source,i.generation,i.sourceVersion,i.targetContainer,i.fingerprint,i.desired]);}
 function prepare(i,ledger,proof){
  if(!validOp(i)||!Array.isArray(ledger)||ledger.some(r=>!validReceipt(r)))return out('INVALID_INPUT_HOLD');
  // 每次只使用一个经宿主核实的源账户/目标工作区；不同账户的账本不混用。
  if(proof?.sourceScope!==i.sourceScope||proof?.targetScope!==i.targetScope||key(proof?.source)!==key(i.source)||proof?.targetContainer!==i.targetContainer||ledger.some(r=>r.intent.sourceScope!==i.sourceScope||r.intent.targetScope!==i.targetScope))return out('SCOPE_IDENTITY_HOLD');
+ if(ledger.some(r=>crossListAlias(r.intent,i)))return out('POSSIBLE_MOVED_TASK_HOLD');
  if(ledger.some(r=>r.intent.targetContainer===i.targetContainer&&r.intent.fingerprint===i.fingerprint&&r.intent.opId!==i.opId))return out('MARKER_COLLISION_HOLD');
  const hits=ledger.filter(r=>key(r.intent.source)===key(i.source)||r.intent.opId===i.opId);
  if(hits.length>1)return out('DUPLICATE_LEDGER_HOLD');
@@ -42,6 +45,7 @@ function reconcile(r,source,target,ledger){
  if(!validReceipt(r)||!Array.isArray(ledger)||!['ACKED','RECONCILED'].includes(r.stage))return out('UNKNOWN_HOLD_NO_REPLAY');
  const i=r.intent;
  if(ledger.some(x=>!validReceipt(x)||x.intent.sourceScope!==i.sourceScope||x.intent.targetScope!==i.targetScope)||ledger.filter(x=>x.intent?.opId===i.opId&&same(x,r)).length!==1||ledger.filter(x=>x.intent?.opId===i.opId).length!==1||ledger.filter(x=>key(x.intent?.source)===key(i.source)).length!==1||ledger.some(x=>x.intent?.opId!==i.opId&&x.intent?.targetContainer===i.targetContainer&&x.id===r.id))return out('IDENTITY_COLLISION_HOLD');
+ if(ledger.some(x=>crossListAlias(x.intent,i)))return out('POSSIBLE_MOVED_TASK_HOLD');
  if(source?.verified!==true||source.sourceScope!==i.sourceScope||key(source.source)!==key(i.source)||source.generation!==i.generation||source.version!==i.sourceVersion||source.lifecycle!=='active')return out('SOURCE_CHANGED_OR_UNKNOWN_HOLD');
  if(target?.verified!==true||target.targetScope!==i.targetScope||target.id!==r.id||target.container!==i.targetContainer||target.matchingCount!==1||target.lifecycle!=='active'||!str(target.version)||target.marker!==i.fingerprint||!same(target.fields,i.desired))return out('TARGET_CHANGED_OR_UNKNOWN_HOLD');
  if(r.stage==='RECONCILED'&&r.version!==target.version)return out('TARGET_CHANGED_OR_UNKNOWN_HOLD');
@@ -89,7 +93,10 @@ function run(){
  ['无日期与未知或空字符串区分',()=>[undefined,'',0,false].every(v=>prepare({...i,desired:[i.desired[0],v]},[],g).state==='INVALID_INPUT_HOLD')],
  ['不相关但损坏的已核销收据阻断全账本',()=>{const corrupt={intent:{...i,opId:'opB',source:['google-tasks-rest','fixture-list','taskB'],fingerprint:'B'},stage:'RECONCILED'};return prepare(i,[corrupt],g).state==='INVALID_INPUT_HOLD'&&reconcile(h,source,target,[h,corrupt]).state==='IDENTITY_COLLISION_HOLD'}],
  ['不同阶段禁止残留错误ID或版本',()=>[{...r,id:'N-A'},{...r,stage:'UNKNOWN_HOLD',id:'N-A'},{...a,version:'v1'},{...h,version:null}].every(bad=>prepare(i,[bad],g).state==='INVALID_INPUT_HOLD')],
- ['损坏提交回执不得接受wire',()=>response({...r,id:'unexpected'},w).state==='HISTORY_ONLY_RECHECK_LIVE']
+ ['损坏提交回执不得接受wire',()=>response({...r,id:'unexpected'},w).state==='HISTORY_ONLY_RECHECK_LIVE'],
+ ['同账户同REST任务ID跨清单：移动或歧义，不新建不合并',()=>{const j={...i,source:['google-tasks-rest','fixture-other-list','taskA'],sourceVersion:'s2',opId:'opB',fingerprint:'marker-B'};return prepare(j,[h],{...g,source:j.source,sourceVersion:'s2'}).state==='POSSIBLE_MOVED_TASK_HOLD'}],
+ ['既有两份跨清单绑定也不冒称当前一致',()=>{const j={...h,id:'N-B',intent:{...i,source:['google-tasks-rest','fixture-other-list','taskA'],opId:'opB',fingerprint:'marker-B'}};return reconcile(h,source,target,[h,j]).state==='POSSIBLE_MOVED_TASK_HOLD'}],
+ ['不同清单不同任务ID仍为条件候选（迁移ID可能变化由宿主另证）',()=>{const j={...i,source:['google-tasks-rest','fixture-other-list','taskB'],opId:'opB',fingerprint:'marker-B'};return prepare(j,[h],{...g,source:j.source}).state==='PERSIST_BEFORE_SEND_CANDIDATE'}]
  ];
  const results=cases.map(([name,f])=>({name,pass:f()}));console.log(JSON.stringify({passed:results.filter(x=>x.pass).length,total:results.length,results}));if(results.some(x=>!x.pass))throw Error('synthetic failure');
 }
