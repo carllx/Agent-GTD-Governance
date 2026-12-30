@@ -2,7 +2,25 @@
 // root独立实现；输入仅来自经事实验证的宿主适配器，不接自然语言或真实数据。
 const str=x=>typeof x==='string'&&x.length>0&&x===x.trim()&&!/[\u0000-\u001f\u007f]/.test(x);
 const key=x=>Array.isArray(x)&&x.length===3&&x.every(v=>str(v)&&!v.startsWith('@')&&!v.startsWith('~'))&&['google-tasks-rest','google-calendar-event','notion-page','agent-message'].includes(x[0])?JSON.stringify(x):null;
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// JSON 数据结构语义相等：对象键序无关、数组位置有意义；非JSON/稀疏/过深值拒绝，避免 stringify 丢失信息。
+function same(a,b,depth=0){
+ if(depth>16)return false;
+ if(a===null||b===null)return a===b;
+ if(typeof a!==typeof b)return false;
+ if(typeof a==='string'||typeof a==='boolean')return a===b;
+ if(typeof a==='number')return Number.isFinite(a)&&Number.isFinite(b)&&a===b;
+ if(typeof a!=='object')return false;
+ const array=Array.isArray(a);if(array!==Array.isArray(b))return false;
+ if(array){
+  if(a.length!==b.length||Object.keys(a).length!==a.length||Object.keys(b).length!==b.length||Reflect.ownKeys(a).length!==a.length+1||Reflect.ownKeys(b).length!==b.length+1)return false;
+  for(let i=0;i<a.length;i++){const x=Object.getOwnPropertyDescriptor(a,String(i)),y=Object.getOwnPropertyDescriptor(b,String(i));if(!x||!y||!Object.hasOwn(x,'value')||!Object.hasOwn(y,'value')||!same(x.value,y.value,depth+1))return false;}
+  return true;
+ }
+ if(![Object.prototype,null].includes(Object.getPrototypeOf(a))||![Object.prototype,null].includes(Object.getPrototypeOf(b)))return false;
+ const ak=Object.keys(a),bk=Object.keys(b);if(ak.length!==bk.length||Reflect.ownKeys(a).length!==ak.length||Reflect.ownKeys(b).length!==bk.length)return false;
+ for(const k of ak){const x=Object.getOwnPropertyDescriptor(a,k),y=Object.getOwnPropertyDescriptor(b,k);if(!y||!y.enumerable||!Object.hasOwn(x,'value')||!Object.hasOwn(y,'value')||!same(x.value,y.value,depth+1))return false;}
+ return true;
+}
 const out=(state,extra={})=>({state,willWrite:false,retry:false,...extra});
 function classifyRoute(i){
  if(!i||!key(i.source)||!str(i.generation)||i.explicit!==true)return out('CLARIFY');
@@ -96,7 +114,10 @@ function run(){
  ['损坏提交回执不得接受wire',()=>response({...r,id:'unexpected'},w).state==='HISTORY_ONLY_RECHECK_LIVE'],
  ['同账户同REST任务ID跨清单：移动或歧义，不新建不合并',()=>{const j={...i,source:['google-tasks-rest','fixture-other-list','taskA'],sourceVersion:'s2',opId:'opB',fingerprint:'marker-B'};return prepare(j,[h],{...g,source:j.source,sourceVersion:'s2'}).state==='POSSIBLE_MOVED_TASK_HOLD'}],
  ['既有两份跨清单绑定也不冒称当前一致',()=>{const j={...h,id:'N-B',intent:{...i,source:['google-tasks-rest','fixture-other-list','taskA'],opId:'opB',fingerprint:'marker-B'}};return reconcile(h,source,target,[h,j]).state==='POSSIBLE_MOVED_TASK_HOLD'}],
- ['不同清单不同任务ID仍为条件候选（迁移ID可能变化由宿主另证）',()=>{const j={...i,source:['google-tasks-rest','fixture-other-list','taskB'],opId:'opB',fingerprint:'marker-B'};return prepare(j,[h],{...g,source:j.source}).state==='PERSIST_BEFORE_SEND_CANDIDATE'}]
+ ['不同清单不同任务ID仍为条件候选（迁移ID可能变化由宿主另证）',()=>{const j={...i,source:['google-tasks-rest','fixture-other-list','taskB'],opId:'opB',fingerprint:'marker-B'};return prepare(j,[h],{...g,source:j.source}).state==='PERSIST_BEFORE_SEND_CANDIDATE'}],
+ ['收据与intent仅键序不同仍精确匹配',()=>{const reordered={id:a.id,stage:a.stage,intent:Object.fromEntries(Object.entries(i).reverse())};return reconcile(a,source,target,[reordered]).state==='CURRENT_MATCH_OBSERVED'}],
+ ['内容额外字段、缺失、undefined、NaN、数组重排不能被相等吞掉',()=>!same({x:undefined},{})&&!same({x:undefined},{x:undefined})&&!same([NaN],[null])&&!same(['a','b'],['b','a'])&&!same([,],[null])&&!same(a,{...a,extra:true})],
+ ['循环及非JSON拒绝而不是抛异常或误报一致',()=>{const q={};q.self=q;return !same(q,q)&&!same(new Date(0),new Date(0))&&!same(Object.assign([1],{extra:1}),[1])&&!same({get x(){throw Error('getter')}},{x:1})}]
  ];
  const results=cases.map(([name,f])=>({name,pass:f()}));console.log(JSON.stringify({passed:results.filter(x=>x.pass).length,total:results.length,results}));if(results.some(x=>!x.pass))throw Error('synthetic failure');
 }
