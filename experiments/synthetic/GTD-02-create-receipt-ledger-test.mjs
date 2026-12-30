@@ -1,0 +1,80 @@
+// GTD-02：新建操作收据候选，纯合成；不执行网络、不实现持久化或CAS。
+// root独立实现；输入仅来自经事实验证的宿主适配器，不接自然语言或真实数据。
+const str=x=>typeof x==='string'&&x.length>0&&x===x.trim()&&!/[\u0000-\u001f\u007f]/.test(x);
+const key=x=>Array.isArray(x)&&x.length===3&&x.every(str)&&['google-tasks-rest','google-calendar-event','notion-page','agent-message'].includes(x[0])?JSON.stringify(x):null;
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const out=(state,extra={})=>({state,willWrite:false,retry:false,...extra});
+function classifyRoute(i){
+ if(!i||!key(i.source)||!str(i.generation)||i.explicit!==true)return out('CLARIFY');
+ if(i.kind==='fixed-event'&&i.source[0]==='google-calendar-event')return out('CALENDAR_ONLY');
+ if(i.kind==='light-task'&&i.source[0]==='google-tasks-rest')return out('SOURCE_ONLY');
+ if(i.kind==='managed-action'&&(i.source[0]==='google-tasks-rest'||i.source[0]==='agent-message'||i.source[0]==='google-calendar-event'))return out('NOTION_BIND_CANDIDATE');
+ return out('CLARIFY');
+}
+function validOp(i){return i&&classifyRoute(i).state==='NOTION_BIND_CANDIDATE'&&str(i.opId)&&str(i.sourceVersion)&&str(i.targetContainer)&&str(i.fingerprint)&&Array.isArray(i.desired)&&i.desired.length===2&&i.desired.every(str);}
+function fp(i){return JSON.stringify([i.source,i.generation,i.sourceVersion,i.targetContainer,i.fingerprint,i.desired]);}
+function prepare(i,ledger,proof){
+ if(!validOp(i)||!Array.isArray(ledger)||ledger.some(r=>!r||!validOp(r.intent)||!['SUBMITTED','UNKNOWN_HOLD','ACKED','RECONCILED'].includes(r.stage)))return out('INVALID_INPUT_HOLD');
+ const hits=ledger.filter(r=>key(r.intent.source)===key(i.source)||r.intent.opId===i.opId);
+ if(hits.length>1)return out('DUPLICATE_LEDGER_HOLD');
+ if(hits.length===1){
+  const r=hits[0];
+  if(r.intent.opId===i.opId&&fp(r.intent)===fp(i))return out('HISTORY_ONLY_RECHECK_LIVE',{stage:r.stage});
+  return out('SOURCE_OR_OP_ALREADY_RESERVED_HOLD');
+ }
+ if(proof?.explicitAuthority!==true||proof.singleWriter!==true||proof.scopeComplete!==true||proof.durableAppendAvailable!==true||proof.priorAttemptNeverSent!==true||proof.sourceVersion!==i.sourceVersion||proof.bindingCount!==0)return out('PREFLIGHT_HOLD');
+ // 要先可靠持久化 SUBMITTED；不能据此自动发请求，未知永不重发。
+ return out('PERSIST_BEFORE_SEND_CANDIDATE',{receipt:{intent:JSON.parse(JSON.stringify(i)),stage:'SUBMITTED'}});
+}
+function response(r,wire){
+ if(!r||!validOp(r.intent)||r.stage!=='SUBMITTED')return out('HISTORY_ONLY_RECHECK_LIVE');
+ const i=r.intent;
+ if(wire?.trusted===true&&wire.wireCount===1&&wire.fingerprint===fp(i)&&wire.opId===i.opId&&wire.container===i.targetContainer&&str(wire.resultId)&&['SUCCESS','TRUSTED_COMMITTED_ID'].includes(wire.outcome))
+ return out('ACK_ID_RECHECK',{receipt:{...r,stage:'ACKED',id:wire.resultId}});
+ return out('UNKNOWN_HOLD',{receipt:{...r,stage:'UNKNOWN_HOLD'}});
+}
+function reconcile(r,source,target,ledger){
+ if(!r||!validOp(r.intent)||!Array.isArray(ledger)||!['ACKED','RECONCILED'].includes(r.stage)||!str(r.id))return out('UNKNOWN_HOLD_NO_REPLAY');
+ const i=r.intent;
+ if(ledger.some(x=>!x||!validOp(x.intent))||ledger.filter(x=>x.intent?.opId===i.opId&&same(x,r)).length!==1||ledger.filter(x=>x.intent?.opId===i.opId).length!==1||ledger.filter(x=>key(x.intent?.source)===key(i.source)).length!==1||ledger.some(x=>x.intent?.opId!==i.opId&&x.intent?.targetContainer===i.targetContainer&&x.id===r.id))return out('IDENTITY_COLLISION_HOLD');
+ if(source?.verified!==true||key(source.source)!==key(i.source)||source.generation!==i.generation||source.version!==i.sourceVersion||source.lifecycle!=='active')return out('SOURCE_CHANGED_OR_UNKNOWN_HOLD');
+ if(target?.verified!==true||target.id!==r.id||target.container!==i.targetContainer||target.matchingCount!==1||target.lifecycle!=='active'||!str(target.version)||target.marker!==i.fingerprint||!same(target.fields,i.desired))return out('TARGET_CHANGED_OR_UNKNOWN_HOLD');
+ if(r.stage==='RECONCILED'&&r.version!==target.version)return out('TARGET_CHANGED_OR_UNKNOWN_HOLD');
+ return out('CURRENT_MATCH_OBSERVED',{receipt:{...r,stage:'RECONCILED',version:target.version}});
+}
+function run(){
+ const i={source:['google-tasks-rest','fixture-list','taskA'],generation:'g1',sourceVersion:'s1',targetContainer:'fixture-notion',fingerprint:'fixture-marker-A',desired:['相同标题','2030-01-01'],kind:'managed-action',explicit:true,opId:'opA'};
+ const g={explicitAuthority:true,singleWriter:true,scopeComplete:true,durableAppendAvailable:true,priorAttemptNeverSent:true,sourceVersion:'s1',bindingCount:0};
+ const p=prepare(i,[],g),r=p.receipt;
+ const w={trusted:true,wireCount:1,fingerprint:fp(i),opId:'opA',container:'fixture-notion',resultId:'N-A',outcome:'SUCCESS'};
+ const a=response(r,w).receipt,source={verified:true,source:i.source,generation:'g1',version:'s1',lifecycle:'active'},target={verified:true,id:'N-A',container:'fixture-notion',matchingCount:1,lifecycle:'active',version:'v1',marker:i.fingerprint,fields:i.desired};
+ const yes=reconcile(a,source,target,[a]),h=yes.receipt;
+ const cases=[
+ ['明确纳管仅候选',()=>p.state==='PERSIST_BEFORE_SEND_CANDIDATE'&&!p.willWrite],
+ ['不同命名空间/同opaque ID不合并',()=>prepare({...i,opId:'opB',source:['agent-message','fixture-list','taskA']},[h],g).state==='PERSIST_BEFORE_SEND_CANDIDATE'],
+ ['同名同日不同ID',()=>prepare({...i,opId:'opB',source:['google-tasks-rest','fixture-list','taskB']},[h],g).state==='PERSIST_BEFORE_SEND_CANDIDATE'],
+ ['新op同源阻止重建',()=>prepare({...i,opId:'opB'},[h],g).state==='SOURCE_OR_OP_ALREADY_RESERVED_HOLD'],
+ ['代际变更不绕过',()=>prepare({...i,opId:'opB',generation:'g2'},[h],g).state==='SOURCE_OR_OP_ALREADY_RESERVED_HOLD'],
+ ['同op跨源冲突',()=>prepare({...i,source:['google-tasks-rest','fixture-list','taskB']},[h],g).state==='SOURCE_OR_OP_ALREADY_RESERVED_HOLD'],
+ ['重启只读核对',()=>prepare(i,JSON.parse(JSON.stringify([r])),g).state==='HISTORY_ONLY_RECHECK_LIVE'],
+ ['无ID未知不重试',()=>{const u=response(r,{outcome:'TIMEOUT'}).receipt;return prepare(i,[u],g).state==='HISTORY_ONLY_RECHECK_LIVE'&&reconcile(u,source,target,[u]).state==='UNKNOWN_HOLD_NO_REPLAY'}],
+ ['不可信ID拒绝',()=>response(r,{...w,trusted:false}).state==='UNKNOWN_HOLD'],
+ ['重复wire拒绝',()=>response(r,{...w,wireCount:2}).state==='UNKNOWN_HOLD'],
+ ['可信同请求回执+精确读回',()=>yes.state==='CURRENT_MATCH_OBSERVED'],
+ ['源新版',()=>reconcile(h,{...source,version:'s2'},target,[h]).state==='SOURCE_CHANGED_OR_UNKNOWN_HOLD'],
+ ['取消',()=>reconcile(h,source,{...target,lifecycle:'cancelled'},[h]).state==='TARGET_CHANGED_OR_UNKNOWN_HOLD'],
+ ['缺失目标',()=>reconcile(h,source,null,[h]).state==='TARGET_CHANGED_OR_UNKNOWN_HOLD'],
+ ['重复绑定',()=>reconcile(h,source,{...target,matchingCount:2},[h]).state==='TARGET_CHANGED_OR_UNKNOWN_HOLD'],
+ ['缺现版本',()=>reconcile(h,source,{...target,version:undefined},[h]).state==='TARGET_CHANGED_OR_UNKNOWN_HOLD'],
+ ['原样字段但新目标版本',()=>reconcile(h,source,{...target,version:'v2'},[h]).state==='TARGET_CHANGED_OR_UNKNOWN_HOLD'],
+ ['同标题日期但错误ID',()=>reconcile(h,source,{...target,id:'other'},[h]).state==='TARGET_CHANGED_OR_UNKNOWN_HOLD'],
+ ['无独占和持久确认',()=>[prepare(i,[],{...g,singleWriter:false}),prepare(i,[],{...g,durableAppendAvailable:false})].every(x=>x.state==='PREFLIGHT_HOLD')],
+ ['固定事件,轻量待办不造镜像',()=>classifyRoute({...i,kind:'fixed-event',source:['google-calendar-event','fixture-calendar','E']}).state==='CALENDAR_ONLY'&&classifyRoute({...i,kind:'light-task'}).state==='SOURCE_ONLY'],
+ ['不明确意图不创建',()=>classifyRoute({...i,explicit:false}).state==='CLARIFY'],
+ ['读取收据必须与账本原条目一致',()=>reconcile({...h,id:'N-B'},source,{...target,id:'N-B'},[h]).state==='IDENTITY_COLLISION_HOLD'],
+ ['另源已绑定同一目标',()=>reconcile(h,source,target,[h,{...h,intent:{...i,opId:'opB',source:['google-tasks-rest','fixture-list','taskB']}}]).state==='IDENTITY_COLLISION_HOLD'],
+ ['损坏账本零候选',()=>prepare(i,[null],g).state==='INVALID_INPUT_HOLD'&&reconcile(h,source,target,[h,null]).state==='IDENTITY_COLLISION_HOLD']
+ ];
+ const results=cases.map(([name,f])=>({name,pass:f()}));console.log(JSON.stringify({passed:results.filter(x=>x.pass).length,total:results.length,results}));if(results.some(x=>!x.pass))throw Error('synthetic failure');
+}
+run();
