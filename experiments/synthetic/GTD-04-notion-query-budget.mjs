@@ -10,13 +10,15 @@ const iso = s => {
  return Number.isFinite(n)&&new Date(n).toISOString()===(s.includes(".")?s:s.replace("Z",".000Z"));
 };
 const inSlot=(c,t)=>iso(t)&&Date.parse(t)>=Date.parse(c.slotStart)&&Date.parse(t)<Date.parse(c.slotEnd)&&Date.parse(t)<=Date.parse(c.now);
-const bound=(c,e)=>e&&e.workspace===c.workspace&&e.container===c.container&&e.epoch===c.epoch&&e.operationId===c.operationId&&e.phase===c.phase&&e.slotId===c.slotId&&e.reader===c.reader&&inSlot(c,e.observedAt);
-const exactReceipt=(c,r)=>r&&r.workspace===c.workspace&&r.container===c.container&&r.epoch===c.epoch&&r.key===c.managedKey&&r.operationId===c.operationId;
+// Canonical selector records the complete, fixed three-clause OR and query limit.
+const scopeOf=c=>JSON.stringify(["rows","or",["事项","title","string_is",c.title],["夹具ID","text","string_is",c.ordinaryKey],["夹具ID","text","string_is",c.managedKey],c.limit]);
+const bound=(c,e)=>e&&e.workspace===c.workspace&&e.container===c.container&&e.epoch===c.epoch&&e.operationId===c.operationId&&e.phase===c.phase&&e.slotId===c.slotId&&e.reader===c.reader&&e.queryScope===c.queryScope&&inSlot(c,e.observedAt);
+const exactReceipt=(c,r)=>r&&r.workspace===c.workspace&&r.container===c.container&&r.epoch===c.epoch&&r.key===c.managedKey&&r.operationId===c.operationId&&r.queryScope===c.queryScope;
 const readableReceipt=(c,r)=>exactReceipt(c,r)&&["ATTEMPTED","VERIFIED"].includes(r.state)&&text(r.pageId);
 const result = (state, extra={}) => ({state,willWrite:false,retry:false,callQuery:false,historyComplete:false,...extra});
 function valid(c){
  return c && ["workspace","container","epoch","operationId","slotId","reader","assignedReader","title","ordinaryKey","managedKey"].every(k=>text(c[k])) &&
- c.ordinaryKey!==c.managedKey && ["PRECHECK","POSTCHECK","REPLAY"].includes(c.phase) &&
+ c.ordinaryKey!==c.managedKey && Number.isInteger(c.limit)&&c.limit>=1&&c.limit<=100&&c.queryScope===scopeOf(c) && ["PRECHECK","POSTCHECK","REPLAY"].includes(c.phase) &&
  c.scopeConfirmed===true && c.approvalCurrent===true && c.actualSlot===true &&
  iso(c.slotStart)&&iso(c.slotEnd)&&Date.parse(c.slotStart)<Date.parse(c.slotEnd)&&inSlot(c,c.now);
 }
@@ -30,7 +32,7 @@ export function queryBudget(c, ledger={}){
  if(ledger.cooldown && Date.parse(c.now)<Date.parse(ledger.cooldown.notBefore))return result("HOLD_QUERY_COOLDOWN");
  const claim=ledger.phaseClaims[c.phase];
  // A consumed phase cannot be reset merely because a new slot starts.
- if(!claim||claim.state!=="UNUSED"||claim.slotId!==c.slotId||claim.operationId!==c.operationId)return result("HOLD_PHASE_QUERY_USED_OR_UNKNOWN");
+ if(!claim||claim.state!=="UNUSED"||claim.slotId!==c.slotId||claim.operationId!==c.operationId||claim.reader!==c.reader||claim.queryScope!==c.queryScope)return result("HOLD_PHASE_QUERY_USED_OR_UNKNOWN");
  return result("ONE_EXACT_OR_READ_CANDIDATE",{callQuery:true,queryLimit:1});
 }
 // The adapter must attest this was the exact bounded OR, not arbitrary search or history.
@@ -39,19 +41,23 @@ export function inspect(c, evidence, receipt={}){
  if(!valid(c)||c.reader!==c.assignedReader)return hold("HOLD_SCOPE_OR_READER");
  if(!bound(c,evidence)||evidence.phaseClaimVerified!==true)return hold("HOLD_EVIDENCE_BINDING");
  if(evidence.error){
-   const e=evidence.error;
-   if(e.code==="usage_limit_reached" && e.classification==="entitlement"){
-     const seconds=e.retry_after_seconds;
-     if(!Number.isFinite(seconds)||seconds<=0)return hold("HOLD_QUERY_ENTITLEMENT_UNKNOWN");
+   // The trusted adapter supplies normalized retry_after_seconds and actual HTTP status.
+   // The owner must persist returned workspace cooldown before another reader/slot.
+   const e=evidence.error, unknown={cooldown:{workspace:c.workspace,status:"UNKNOWN"},requiresPersistedCooldown:true};
+   const entitlement=e.code==="usage_limit_reached"&&e.classification==="entitlement";
+   const rateLimited=e.http_status===429&&e.code==="rate_limited";
+   if(entitlement||rateLimited){
+     const state=entitlement?"HOLD_QUERY_ENTITLEMENT":"HOLD_QUERY_RATE_LIMIT", seconds=e.retry_after_seconds;
+     if(e.rate_limit_reason==="public_api_request_blocked"||!Number.isFinite(seconds)||seconds<=0)return hold(state+"_UNKNOWN",unknown);
      const delay=Math.ceil(seconds)*1000, until=Date.parse(evidence.observedAt)+delay;
-     if(!Number.isSafeInteger(delay)||!Number.isSafeInteger(until)||Math.abs(until)>8640000000000000)return hold("HOLD_QUERY_ENTITLEMENT_UNKNOWN");
+     if(!Number.isSafeInteger(delay)||!Number.isSafeInteger(until)||Math.abs(until)>8640000000000000)return hold(state+"_UNKNOWN",unknown);
      const notBefore=new Date(until).toISOString();
-     if(!iso(notBefore))return hold("HOLD_QUERY_ENTITLEMENT_UNKNOWN");
-     return hold("HOLD_QUERY_ENTITLEMENT",{cooldown:{workspace:c.workspace,notBefore}});
+     if(!iso(notBefore))return hold(state+"_UNKNOWN",unknown);
+     return hold(state,{cooldown:{workspace:c.workspace,notBefore},requiresPersistedCooldown:true});
    }
-   return hold("HOLD_QUERY_ERROR");
+   return hold("HOLD_QUERY_ERROR",unknown);
  }
- if(evidence.exactFilter!==true||evidence.coverageKnown!==true||evidence.queryCount!==1||evidence.has_more!==false||evidence.next_cursor||(evidence.request_status!==undefined && evidence.request_status?.type!=="complete")||!Array.isArray(evidence.rows))return hold("HOLD_QUERY_INCOMPLETE");
+ if(evidence.exactFilter!==true||evidence.coverageKnown!==true||evidence.queryCount!==1||evidence.has_more!==false||(evidence.next_cursor!==undefined&&evidence.next_cursor!==null)||(evidence.request_status!==undefined && evidence.request_status?.type!=="complete")||!Array.isArray(evidence.rows))return hold("HOLD_QUERY_INCOMPLETE");
  const rows=evidence.rows;
  if(rows.some(r=>!r||!text(r.id)||!text(r.key)||!text(r.title)||r.title!==c.title||![c.ordinaryKey,c.managedKey].includes(r.key)))return hold("HOLD_ROW_IDENTITY");
  if(new Set(rows.map(r=>r.id)).size!==rows.length)return hold("HOLD_DUPLICATE");
@@ -76,14 +82,15 @@ export function directOnly(c,d,receipt={}){
  return result("OBSERVED_TARGET_UNIQUENESS_UNKNOWN");
 }
 export function selfTest(){
- const c={workspace:"W",container:"C",epoch:"E",operationId:"OP",slotId:"S1",reader:"R",assignedReader:"R",title:"Synthetic T",ordinaryKey:"K0",managedKey:"K1",phase:"PRECHECK",scopeConfirmed:true,approvalCurrent:true,actualSlot:true,now:"2030-01-01T03:00:00Z",slotStart:"2030-01-01T03:00:00Z",slotEnd:"2030-01-01T03:10:00Z"};
+ const c={workspace:"W",container:"C",limit:10,epoch:"E",operationId:"OP",slotId:"S1",reader:"R",assignedReader:"R",title:"Synthetic T",ordinaryKey:"K0",managedKey:"K1",phase:"PRECHECK",scopeConfirmed:true,approvalCurrent:true,actualSlot:true,now:"2030-01-01T03:00:00Z",slotStart:"2030-01-01T03:00:00Z",slotEnd:"2030-01-01T03:10:00Z"};
+ c.queryScope=scopeOf(c);
  const post={...c,phase:"POSTCHECK",slotId:"S2",now:"2030-01-01T03:30:00Z",slotStart:"2030-01-01T03:30:00Z",slotEnd:"2030-01-01T03:40:00Z"};
  const replay={...post,phase:"REPLAY",slotId:"S3",now:"2030-01-01T04:00:00Z",slotStart:"2030-01-01T04:00:00Z",slotEnd:"2030-01-01T04:10:00Z"};
- const claim=(slotId,state="UNUSED")=>({slotId,operationId:"OP",state});
+ const claim=(slotId,state="UNUSED")=>({slotId,operationId:"OP",state,reader:c.reader,queryScope:c.queryScope});
  const l={workspace:"W",container:"C",epoch:"E",operationId:"OP",cooldown:null,phaseClaims:{PRECHECK:claim("S1"),POSTCHECK:claim("S2"),REPLAY:claim("S3")}};
- const env=x=>({workspace:x.workspace,container:x.container,epoch:x.epoch,operationId:x.operationId,phase:x.phase,slotId:x.slotId,reader:x.reader,observedAt:x.now});
+ const env=x=>({workspace:x.workspace,container:x.container,epoch:x.epoch,operationId:x.operationId,phase:x.phase,slotId:x.slotId,reader:x.reader,observedAt:x.now,queryScope:x.queryScope});
  const e={...env(c),phaseClaimVerified:true,exactFilter:true,coverageKnown:true,queryCount:1,has_more:false,rows:[]};
- const r={workspace:"W",container:"C",epoch:"E",key:"K1",operationId:"OP",state:"NOT_ATTEMPTED",neverDispatched:true};
+ const r={workspace:"W",container:"C",epoch:"E",key:"K1",operationId:"OP",queryScope:c.queryScope,state:"NOT_ATTEMPTED",neverDispatched:true};
  const v={id:"P",key:"K1",title:"Synthetic T"},d={...v,...env(post),fieldsVerified:true,versionMatch:true};
  const ep={...e,...env(post),rows:[v],direct:d},rp={...r,state:"ATTEMPTED",pageId:"P"};
  const cases=[
@@ -137,6 +144,16 @@ export function selfTest(){
  ["direct wrong receipt page",()=>directOnly(post,d,{...rp,pageId:"Q"}).state==="HOLD_TARGET_READBACK"],
  ["direct illegal receipt state",()=>directOnly(post,d,{...rp,state:"NOT_ATTEMPTED"}).state==="HOLD_TARGET_READBACK"],
  ["direct old slot",()=>directOnly(post,{...d,slotId:"S1"},rp).state==="HOLD_TARGET_READBACK"],
+ ["changed title context scope inconsistent",()=>inspect({...c,title:"X"},e,r).state==="HOLD_SCOPE_OR_READER"],
+ ["changed ordinary key with rebuilt selector still rejects old evidence",()=>{const x={...c,ordinaryKey:"K2"};x.queryScope=scopeOf(x);return inspect(x,e,r).state==="HOLD_EVIDENCE_BINDING"}],
+ ["new selector evidence old receipt rejected",()=>{const x={...c,title:"T2"};x.queryScope=scopeOf(x);return inspect(x,{...e,queryScope:x.queryScope},r).state==="HOLD_RECEIPT_UNKNOWN"}],
+ ["changed query limit rejects prior claim",()=>{const x={...c,limit:9};x.queryScope=scopeOf(x);return queryBudget(x,l).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"}],
+ ["same claim different reader",()=>queryBudget({...c,reader:"R2",assignedReader:"R2"},l).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
+ ["malformed cursor zero and empty string",()=>[0,"",false].every(next_cursor=>inspect(c,{...e,next_cursor},r).state==="HOLD_QUERY_INCOMPLETE")],
+ ["explicit null cursor accepted",()=>inspect(c,{...e,next_cursor:null},r).state==="OBSERVED_ZERO_FRESH_SCOPE_ONLY"],
+ ["standard 429 delay explicit",()=>{const x=inspect(c,{...e,error:{http_status:429,code:"rate_limited",retry_after_seconds:20}},r);return x.state==="HOLD_QUERY_RATE_LIMIT"&&x.cooldown.notBefore==="2030-01-01T03:00:20.000Z"&&x.requiresPersistedCooldown}],
+ ["429 no trustworthy delay persists unknown",()=>{const x=inspect(c,{...e,error:{http_status:429,code:"rate_limited"}},r);return x.state==="HOLD_QUERY_RATE_LIMIT_UNKNOWN"&&x.cooldown.status==="UNKNOWN"&&queryBudget(post,{...l,cooldown:x.cooldown}).state==="HOLD_COOLDOWN_UNKNOWN"}],
+ ["generic unknown error cannot reset cooldown",()=>{const x=inspect(c,{...e,error:{code:"unknown"}},r);return x.cooldown.status==="UNKNOWN"&&x.requiresPersistedCooldown&&queryBudget(post,{...l,cooldown:x.cooldown}).state==="HOLD_COOLDOWN_UNKNOWN"}],
  ["invariant no remote writes or retries",()=>[queryBudget(c,l),inspect(c,e,r),inspect(post,ep,rp),directOnly(post,d,rp)].every(x=>!x.willWrite&&!x.retry&&!x.historyComplete)]
  ];
  const rows=cases.map(([name,f])=>({name,pass:!!f()}));
