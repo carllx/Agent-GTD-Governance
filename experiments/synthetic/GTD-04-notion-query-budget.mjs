@@ -2,35 +2,50 @@
 // One assigned reader per workspace/epoch/phase; host must supply genuine evidence.
 // Never use this gate to infer absence outside this exact fresh-epoch query.
 const text = x => typeof x === "string" && x.trim() !== "";
-const iso = s => typeof s==="string" && Number.isFinite(Date.parse(s));
+// Strict UTC timestamps; reject Date.parse normalization (e.g. February 30).
+const iso = s => {
+ if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(s))return false;
+ const n=Date.parse(s);
+ return Number.isFinite(n)&&new Date(n).toISOString()===(s.includes(".")?s:s.replace("Z",".000Z"));
+};
+const inSlot=(c,t)=>iso(t)&&Date.parse(t)>=Date.parse(c.slotStart)&&Date.parse(t)<Date.parse(c.slotEnd)&&Date.parse(t)<=Date.parse(c.now);
+const bound=(c,e)=>e&&e.workspace===c.workspace&&e.container===c.container&&e.epoch===c.epoch&&e.operationId===c.operationId&&e.phase===c.phase&&e.slotId===c.slotId&&e.reader===c.reader&&inSlot(c,e.observedAt);
+const exactReceipt=(c,r)=>r&&r.workspace===c.workspace&&r.container===c.container&&r.epoch===c.epoch&&r.key===c.managedKey&&r.operationId===c.operationId;
+const readableReceipt=(c,r)=>exactReceipt(c,r)&&["ATTEMPTED","VERIFIED"].includes(r.state)&&text(r.pageId);
 const result = (state, extra={}) => ({state,willWrite:false,retry:false,callQuery:false,historyComplete:false,...extra});
 function valid(c){
- return c && ["workspace","epoch","reader","assignedReader","title","ordinaryKey","managedKey"].every(k=>text(c[k])) &&
+ return c && ["workspace","container","epoch","operationId","slotId","reader","assignedReader","title","ordinaryKey","managedKey"].every(k=>text(c[k])) &&
  c.ordinaryKey!==c.managedKey && ["PRECHECK","POSTCHECK","REPLAY"].includes(c.phase) &&
- c.scopeConfirmed===true && c.approvalCurrent===true && c.actualSlot===true;
+ c.scopeConfirmed===true && c.approvalCurrent===true && c.actualSlot===true &&
+ iso(c.slotStart)&&iso(c.slotEnd)&&Date.parse(c.slotStart)<Date.parse(c.slotEnd)&&inSlot(c,c.now);
 }
 // Pure proposal only; pass shared cooldown and per-phase claim from trusted host.
 // Returned candidate is not an execution permit or a durable claim.
 export function queryBudget(c, ledger={}){
  if(!valid(c)||c.reader!==c.assignedReader)return result("HOLD_SCOPE_OR_READER");
- if(ledger.workspace!==c.workspace || ledger.epoch!==c.epoch || typeof ledger.phaseClaims!=="object" || !ledger.phaseClaims || !iso(c.now))return result("HOLD_LEDGER_UNKNOWN");
+ if(ledger.workspace!==c.workspace || ledger.container!==c.container || ledger.epoch!==c.epoch || ledger.operationId!==c.operationId || typeof ledger.phaseClaims!=="object" || !ledger.phaseClaims || !iso(c.now))return result("HOLD_LEDGER_UNKNOWN");
  if(ledger.cooldown && (ledger.cooldown.workspace!==c.workspace || !iso(ledger.cooldown.notBefore)))return result("HOLD_COOLDOWN_UNKNOWN");
  if(ledger.cooldown && Date.parse(c.now)<Date.parse(ledger.cooldown.notBefore))return result("HOLD_QUERY_COOLDOWN");
  const claim=ledger.phaseClaims[c.phase];
- if(claim!==false)return result("HOLD_PHASE_QUERY_USED_OR_UNKNOWN");
+ // A consumed phase cannot be reset merely because a new slot starts.
+ if(!claim||claim.state!=="UNUSED"||claim.slotId!==c.slotId||claim.operationId!==c.operationId)return result("HOLD_PHASE_QUERY_USED_OR_UNKNOWN");
  return result("ONE_EXACT_OR_READ_CANDIDATE",{callQuery:true,queryLimit:1});
 }
 // The adapter must attest this was the exact bounded OR, not arbitrary search or history.
 export function inspect(c, evidence, receipt={}){
  const hold=(s,more={})=>result(s,more);
  if(!valid(c)||c.reader!==c.assignedReader)return hold("HOLD_SCOPE_OR_READER");
- if(!evidence || evidence.workspace!==c.workspace || evidence.epoch!==c.epoch || evidence.phase!==c.phase || evidence.reader!==c.reader||evidence.phaseClaimVerified!==true)return hold("HOLD_EVIDENCE_BINDING");
+ if(!bound(c,evidence)||evidence.phaseClaimVerified!==true)return hold("HOLD_EVIDENCE_BINDING");
  if(evidence.error){
    const e=evidence.error;
    if(e.code==="usage_limit_reached" && e.classification==="entitlement"){
      const seconds=e.retry_after_seconds;
-     if(!iso(evidence.observedAt)||!Number.isFinite(seconds)||seconds<=0)return hold("HOLD_QUERY_ENTITLEMENT_UNKNOWN");
-     return hold("HOLD_QUERY_ENTITLEMENT",{cooldown:{workspace:c.workspace,notBefore:new Date(Date.parse(evidence.observedAt)+Math.ceil(seconds)*1000).toISOString()}});
+     if(!Number.isFinite(seconds)||seconds<=0)return hold("HOLD_QUERY_ENTITLEMENT_UNKNOWN");
+     const delay=Math.ceil(seconds)*1000, until=Date.parse(evidence.observedAt)+delay;
+     if(!Number.isSafeInteger(delay)||!Number.isSafeInteger(until)||Math.abs(until)>8640000000000000)return hold("HOLD_QUERY_ENTITLEMENT_UNKNOWN");
+     const notBefore=new Date(until).toISOString();
+     if(!iso(notBefore))return hold("HOLD_QUERY_ENTITLEMENT_UNKNOWN");
+     return hold("HOLD_QUERY_ENTITLEMENT",{cooldown:{workspace:c.workspace,notBefore}});
    }
    return hold("HOLD_QUERY_ERROR");
  }
@@ -41,8 +56,7 @@ export function inspect(c, evidence, receipt={}){
  const ordinary=rows.filter(r=>r.key===c.ordinaryKey),managed=rows.filter(r=>r.key===c.managedKey);
  if(ordinary.length||managed.length>1)return hold("HOLD_UNEXPECTED_BINDING");
  const matched=managed[0];
- const exactReceipt=receipt.workspace===c.workspace&&receipt.epoch===c.epoch&&receipt.key===c.managedKey&&text(receipt.operationId);
- if(!exactReceipt)return hold("HOLD_RECEIPT_UNKNOWN");
+ if(!exactReceipt(c,receipt))return hold("HOLD_RECEIPT_UNKNOWN");
  if(c.phase==="PRECHECK"){
    if(receipt.state!=="NOT_ATTEMPTED"||receipt.neverDispatched!==true)return hold("HOLD_PRIOR_ATTEMPT");
    return matched?hold("HOLD_EXISTING_BINDING"):hold("OBSERVED_ZERO_FRESH_SCOPE_ONLY",{oneCreateCandidate:true});
@@ -52,35 +66,39 @@ export function inspect(c, evidence, receipt={}){
  // Direct lookup is required in addition to set observation; receipt must identify
  // exactly the same page, scope, and business snapshot (no authorization inferred).
  const d=evidence.direct;
- if(!text(receipt.pageId)||receipt.pageId!==matched.id||!d||d.id!==matched.id||d.key!==matched.key||d.title!==matched.title||d.workspace!==c.workspace||d.epoch!==c.epoch||d.fieldsVerified!==true||d.versionMatch!==true)return hold("HOLD_TARGET_READBACK");
+ if(!readableReceipt(c,receipt)||receipt.pageId!==matched.id||!bound(c,d)||d.id!==matched.id||d.key!==matched.key||d.title!==matched.title||d.fieldsVerified!==true||d.versionMatch!==true)return hold("HOLD_TARGET_READBACK");
  return hold("OBSERVED_UNIQUE_IN_FRESH_SCOPE",{ordinaryCount:0,managedCount:1});
 }
-export function directOnly(c,d){
- if(!valid(c)||c.reader!==c.assignedReader||!d||!text(d.id)||d.key!==c.managedKey||d.title!==c.title||d.workspace!==c.workspace||d.epoch!==c.epoch||d.fieldsVerified!==true||d.versionMatch!==true)return result("HOLD_TARGET_READBACK");
+export function directOnly(c,d,receipt={}){
+ if(!valid(c)||c.reader!==c.assignedReader||!readableReceipt(c,receipt)||!bound(c,d)||d.id!==receipt.pageId||d.key!==c.managedKey||d.title!==c.title||d.fieldsVerified!==true||d.versionMatch!==true)return result("HOLD_TARGET_READBACK");
  return result("OBSERVED_TARGET_UNIQUENESS_UNKNOWN");
 }
 export function selfTest(){
- const c={workspace:"W",epoch:"E",reader:"R",assignedReader:"R",title:"Synthetic T",ordinaryKey:"K0",managedKey:"K1",phase:"PRECHECK",scopeConfirmed:true,approvalCurrent:true,actualSlot:true,now:"2030-01-01T03:00:00Z"};
- const l={workspace:"W",epoch:"E",phaseClaims:{PRECHECK:false,POSTCHECK:false,REPLAY:false}};
- const e={workspace:"W",epoch:"E",phase:"PRECHECK",reader:"R",phaseClaimVerified:true,exactFilter:true,coverageKnown:true,queryCount:1,has_more:false,rows:[]};
- const r={workspace:"W",epoch:"E",key:"K1",operationId:"OP",state:"NOT_ATTEMPTED",neverDispatched:true};
- const v={id:"P",key:"K1",title:"Synthetic T"},d={...v,workspace:"W",epoch:"E",fieldsVerified:true,versionMatch:true};
- const post={...c,phase:"POSTCHECK"},ep={...e,phase:"POSTCHECK",rows:[v],direct:d},rp={...r,state:"ATTEMPTED",pageId:"P"};
+ const c={workspace:"W",container:"C",epoch:"E",operationId:"OP",slotId:"S1",reader:"R",assignedReader:"R",title:"Synthetic T",ordinaryKey:"K0",managedKey:"K1",phase:"PRECHECK",scopeConfirmed:true,approvalCurrent:true,actualSlot:true,now:"2030-01-01T03:00:00Z",slotStart:"2030-01-01T03:00:00Z",slotEnd:"2030-01-01T03:10:00Z"};
+ const post={...c,phase:"POSTCHECK",slotId:"S2",now:"2030-01-01T03:30:00Z",slotStart:"2030-01-01T03:30:00Z",slotEnd:"2030-01-01T03:40:00Z"};
+ const replay={...post,phase:"REPLAY",slotId:"S3",now:"2030-01-01T04:00:00Z",slotStart:"2030-01-01T04:00:00Z",slotEnd:"2030-01-01T04:10:00Z"};
+ const claim=(slotId,state="UNUSED")=>({slotId,operationId:"OP",state});
+ const l={workspace:"W",container:"C",epoch:"E",operationId:"OP",phaseClaims:{PRECHECK:claim("S1"),POSTCHECK:claim("S2"),REPLAY:claim("S3")}};
+ const env=x=>({workspace:x.workspace,container:x.container,epoch:x.epoch,operationId:x.operationId,phase:x.phase,slotId:x.slotId,reader:x.reader,observedAt:x.now});
+ const e={...env(c),phaseClaimVerified:true,exactFilter:true,coverageKnown:true,queryCount:1,has_more:false,rows:[]};
+ const r={workspace:"W",container:"C",epoch:"E",key:"K1",operationId:"OP",state:"NOT_ATTEMPTED",neverDispatched:true};
+ const v={id:"P",key:"K1",title:"Synthetic T"},d={...v,...env(post),fieldsVerified:true,versionMatch:true};
+ const ep={...e,...env(post),rows:[v],direct:d},rp={...r,state:"ATTEMPTED",pageId:"P"};
  const cases=[
  ["assigned read budget",()=>queryBudget(c,l).callQuery===true],
  ["other reader",()=>queryBudget({...c,reader:"X"},l).state==="HOLD_SCOPE_OR_READER"],
- ["phase claimed",()=>queryBudget(c,{...l,phaseClaims:{PRECHECK:true}}).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
+ ["phase claimed",()=>queryBudget(c,{...l,phaseClaims:{PRECHECK:claim("S1","USED")}}).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
  ["phase missing",()=>queryBudget(c,{...l,phaseClaims:{}}).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
- ["post phase independent",()=>queryBudget(post,{...l,phaseClaims:{PRECHECK:true,POSTCHECK:false}}).callQuery===true],
+ ["post phase independent",()=>queryBudget(post,{...l,phaseClaims:{PRECHECK:claim("S1","USED"),POSTCHECK:claim("S2")}}).callQuery===true],
  ["future shared cooldown",()=>queryBudget(c,{...l,cooldown:{workspace:"W",notBefore:"2030-01-01T03:14:00Z"}}).state==="HOLD_QUERY_COOLDOWN"],
  ["next legal actual slot",()=>queryBudget({...post,now:"2030-01-01T03:30:00Z"}, {...l,cooldown:{workspace:"W",notBefore:"2030-01-01T03:14:00Z"}}).callQuery===true],
  ["later clock not an actual slot",()=>!queryBudget({...post,actualSlot:false},l).callQuery],
  ["fresh zero only",()=>{const x=inspect(c,e,r);return x.state==="OBSERVED_ZERO_FRESH_SCOPE_ONLY"&&x.oneCreateCandidate&&!x.historyComplete}],
  ["unknown create empty",()=>inspect(c,e,{...r,state:"ATTEMPTED"}).state==="HOLD_PRIOR_ATTEMPT"],
  ["unknown post empty",()=>inspect(post,{...ep,rows:[]},rp).state==="HOLD_NOT_OBSERVED_NO_RETRY"],
- ["known direct alone",()=>directOnly(post,d).state==="OBSERVED_TARGET_UNIQUENESS_UNKNOWN"],
+ ["known direct alone",()=>directOnly(post,d,rp).state==="OBSERVED_TARGET_UNIQUENESS_UNKNOWN"],
  ["positive exact set+page",()=>inspect(post,ep,rp).state==="OBSERVED_UNIQUE_IN_FRESH_SCOPE"],
- ["replay current re-read",()=>inspect({...post,phase:"REPLAY"},{...ep,phase:"REPLAY"},{...rp,state:"VERIFIED"}).state==="OBSERVED_UNIQUE_IN_FRESH_SCOPE"],
+ ["replay current re-read",()=>inspect(replay,{...ep,...env(replay),direct:{...d,...env(replay)}},{...rp,state:"VERIFIED"}).state==="OBSERVED_UNIQUE_IN_FRESH_SCOPE"],
  ["ordinary no management",()=>inspect(post,{...ep,rows:[v,{...v,id:"Q",key:"K0"}]},rp).state==="HOLD_UNEXPECTED_BINDING"],
  ["same id repeated",()=>inspect(post,{...ep,rows:[v,v]},rp).state==="HOLD_DUPLICATE"],
  ["different ids same key",()=>inspect(post,{...ep,rows:[v,{...v,id:"Q"}]},rp).state==="HOLD_UNEXPECTED_BINDING"],
@@ -99,7 +117,22 @@ export function selfTest(){
  ["missing phase claim proof",()=>inspect(post,{...ep,phaseClaimVerified:false},rp).state==="HOLD_EVIDENCE_BINDING"],
  ["unknown query status",()=>inspect(post,{...ep,request_status:{type:"unknown"}},rp).state==="HOLD_QUERY_INCOMPLETE"],
  ["old verified does not show current",()=>inspect(post,{...ep,rows:[]},{...rp,state:"VERIFIED"}).state==="HOLD_NOT_OBSERVED_NO_RETRY"],
- ["invariant no remote writes or retries",()=>[queryBudget(c,l),inspect(c,e,r),inspect(post,ep,rp),directOnly(post,d)].every(x=>!x.willWrite&&!x.retry&&!x.historyComplete)]
+ ["other container evidence",()=>inspect(post,{...ep,container:"X"},rp).state==="HOLD_EVIDENCE_BINDING"],
+ ["old same phase/epoch slot",()=>inspect({...post,slotId:"S4"},ep,rp).state==="HOLD_EVIDENCE_BINDING"],
+ ["stale observedAt",()=>inspect(post,{...ep,observedAt:"2030-01-01T03:29:59Z"},rp).state==="HOLD_EVIDENCE_BINDING"],
+ ["future observedAt",()=>inspect(post,{...ep,observedAt:"2030-01-01T03:30:01Z"},rp).state==="HOLD_EVIDENCE_BINDING"],
+ ["invalid date normalization",()=>inspect(post,{...ep,observedAt:"2030-02-30T03:30:00Z"},rp).state==="HOLD_EVIDENCE_BINDING"],
+ ["cross slot old claim",()=>queryBudget({...c,slotId:"S9"},l).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
+ ["other operation old claim",()=>queryBudget({...c,operationId:"NEW"},l).state==="HOLD_LEDGER_UNKNOWN"],
+ ["same operation consumed phase",()=>queryBudget({...c,slotId:"S9"},{...l,phaseClaims:{PRECHECK:claim("S9","USED")}}).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
+ ["huge finite retry hold",()=>inspect(c,{...e,error:{code:"usage_limit_reached",classification:"entitlement",retry_after_seconds:1e300}},r).state==="HOLD_QUERY_ENTITLEMENT_UNKNOWN"],
+ ["nonnumeric retry hold",()=>inspect(c,{...e,error:{code:"usage_limit_reached",classification:"entitlement",retry_after_seconds:"808"}},r).state==="HOLD_QUERY_ENTITLEMENT_UNKNOWN"],
+ ["invalid cooldown date hold",()=>queryBudget(c,{...l,cooldown:{workspace:"W",notBefore:"2030-02-30T03:00:00Z"}}).state==="HOLD_COOLDOWN_UNKNOWN"],
+ ["direct missing receipt",()=>directOnly(post,d).state==="HOLD_TARGET_READBACK"],
+ ["direct wrong receipt page",()=>directOnly(post,d,{...rp,pageId:"Q"}).state==="HOLD_TARGET_READBACK"],
+ ["direct illegal receipt state",()=>directOnly(post,d,{...rp,state:"NOT_ATTEMPTED"}).state==="HOLD_TARGET_READBACK"],
+ ["direct old slot",()=>directOnly(post,{...d,slotId:"S1"},rp).state==="HOLD_TARGET_READBACK"],
+ ["invariant no remote writes or retries",()=>[queryBudget(c,l),inspect(c,e,r),inspect(post,ep,rp),directOnly(post,d,rp)].every(x=>!x.willWrite&&!x.retry&&!x.historyComplete)]
  ];
  const rows=cases.map(([name,f])=>({name,pass:!!f()}));
  if(rows.some(r=>!r.pass))throw Error(JSON.stringify(rows.filter(r=>!r.pass)));
