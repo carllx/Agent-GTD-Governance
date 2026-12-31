@@ -36,7 +36,11 @@
 - **双入口不双录**：普通固定约定直接进 Google Calendar；可执行事项、项目与工作流进 Notion；需要管理既有事件时关联原事件，不猜标题、不复制。任务完成不等于取消日历事件。
 - **已验收的局部与下一步（2026-12-31）**：独立双属性已由用户完成分类；[活动态半填保留、清空重入和恢复](https://github.com/carllx/Agent-GTD-Governance/issues/8#issuecomment-8179990074) 数据层通过，不重测。完成态与缺分类交叉、实际拖卡与甘特交互、手机仍未验。主攻 [#6](https://github.com/carllx/Agent-GTD-Governance/issues/6) 入口连续性：单个虚构 Notion→Calendar [真实定时条件改期、过期拒写及恢复](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8192446508)，单个虚构 Google Tasks→Notion [两轮定时完成／复开及恢复](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8211190571) 均已通过且授权消费，禁止重复读写旧对。另有[两条同名无日期虚构待办首次定时捕获](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8217317809)与[下一独立定时只读去重复核](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8218046050)实测通过（2026-12-30 18:30）；同名两条各自绑定、第二轮零新建/零写，限定许可已消费。[单个已绑定虚构 Calendar→Notion 跨午夜改期](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8240689104) 在09:30定时回写、[10:00独立定时零重写及恢复](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8241326753) 均实测通过，[Gemini 独立核销](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8241370340)，许可已消费，不重复读写。该配对未证明 CAS、并发安全、新事件自动纳管；整体不证明通用多对象、真实未知回执恢复、三端持续联动、Tasks逆向、并发或跨宿主原子写；长期试运行仍须另定范围。无额外人工操作是目标，不是已交付能力。保留真实端到端、跨设备及提醒最终验收，iPhone 通知诊断暂缓。没有实际新缺陷不扩展合成脚本；历史证据不删除。
 
-- **协作宿主能力（非产品验收）**：[Antigravity 单次公开仓库只读蜂群试验](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8241770703) 真实两个独立子代理并行、独立回执及协调者收拢已验证；该宿主公开网页读取失败，无项目审查结论，不等于自动调度或生产迁移已完成。原 Gemini 定时宿主仍不具备真实子代理能力（自报），现有工作机制不变。
+- **结构化新入口路由（限定实测）**：两条同名、同时段、不同稳定 ID 的虚构日程，按明确标记区分普通日程与需管理事项。[11:00 实际定时](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8242503142) 仅为后者创建一条 Notion 关联；[11:30 独立定时复核](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8243102053) 主协调者精确查得普通=0、管理=1（同 ID）、组合=1（无分页），两源与目标已核字段、版本不变，零新增／更新／删除。[Gemini 独立核销](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8244537830) 为证据反审，非业务复跑；两源一目标已封存、授权消费。不证明任意自然语言意图识别、全量扫描、原子条件更新（CAS）、并发或长期运行。
+
+- **查询额度与防错门（候选，非上线）**：实际并行审查遇 [MCP 工作区查询额度限制](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8243748244)，该查询未执行、无副作用，不可据此推断 REST 429 或具体配额；主协调者统一精确集合查询，子代理使用脱敏证据，精确读取不冒充集合完整性。[固定候选](https://github.com/carllx/Agent-GTD-Governance/commit/b0a8549a87c77d2a83b52e66a4c696a9721d403d) 对未知／限额暂停与共享冷却作纯合成验证，Dot 61/61；真实适配器、持久化／锁、实际额度恢复与持续同步未验，候选未合并。
+
+- **协作宿主能力（非产品验收）**：[Antigravity 单次公开仓库只读蜂群试验](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8241770703) 真实两个独立子代理并行、独立回执及协调者收拢已验证；该宿主公开网页读取失败，无项目审查结论，不等于自动调度或生产迁移已完成。原 Gemini 定时宿主仍不具备真实子代理能力（自报），外层配置未核。[Gemini 独立报告](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8246608806) 利用四段公开补丁复原上述候选，Git blob 哈希一致、Node 61/61；[Dot 核对固定源码与结果一致](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8247094179)，未观察对方沙盒日志。这补足源码反审路径，不等于真实蜂群或业务联动。
 
 ### 可复用经验（不是新增功能清单）
 
@@ -58,4 +62,4 @@
 7. 结果未知先核对原操作与原 ID，不盲重试或新建副本；只在精确读回成功后记已发布，取消／恢复须独立确认。
 8. 第一版仅授权对象、单写者、人工处理真实冲突；不启动全量后台同步、不扩大权限。未实测端到端，移动提醒暂缓。
 
-当前状态：研究进行中，已通过上述限定单对服务实测和恢复；双向／三端持续自动联动、生产运行与设备提醒未完成。候选不得被理解为生产授权。
+当前状态：研究进行中，已通过上述限定单对服务实测和恢复、同名任务捕获及结构化两日程路由；双向／三端持续自动联动、生产运行与设备提醒未完成。候选不得被理解为生产授权。
