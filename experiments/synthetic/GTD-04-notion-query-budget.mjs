@@ -2,6 +2,7 @@
 // One assigned reader per workspace/epoch/phase; host must supply genuine evidence.
 // Never use this gate to infer absence outside this exact fresh-epoch query.
 const text = x => typeof x === "string" && x.trim() !== "";
+const plain = x => x!==null&&typeof x==="object"&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
 // Strict UTC timestamps; reject Date.parse normalization (e.g. February 30).
 const iso = s => {
  if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(s))return false;
@@ -23,8 +24,9 @@ function valid(c){
 // Returned candidate is not an execution permit or a durable claim.
 export function queryBudget(c, ledger={}){
  if(!valid(c)||c.reader!==c.assignedReader)return result("HOLD_SCOPE_OR_READER");
- if(ledger.workspace!==c.workspace || ledger.container!==c.container || ledger.epoch!==c.epoch || ledger.operationId!==c.operationId || typeof ledger.phaseClaims!=="object" || !ledger.phaseClaims || !iso(c.now))return result("HOLD_LEDGER_UNKNOWN");
- if(ledger.cooldown && (ledger.cooldown.workspace!==c.workspace || !iso(ledger.cooldown.notBefore)))return result("HOLD_COOLDOWN_UNKNOWN");
+ if(!plain(ledger)||ledger.workspace!==c.workspace || ledger.container!==c.container || ledger.epoch!==c.epoch || ledger.operationId!==c.operationId || typeof ledger.phaseClaims!=="object" || !ledger.phaseClaims || !iso(c.now))return result("HOLD_LEDGER_UNKNOWN");
+ // Missing cooldown is unknown; explicit null is a trusted host observation of none.
+ if(!Object.prototype.hasOwnProperty.call(ledger,"cooldown") || (ledger.cooldown!==null && (!plain(ledger.cooldown)||ledger.cooldown.workspace!==c.workspace||!iso(ledger.cooldown.notBefore))))return result("HOLD_COOLDOWN_UNKNOWN");
  if(ledger.cooldown && Date.parse(c.now)<Date.parse(ledger.cooldown.notBefore))return result("HOLD_QUERY_COOLDOWN");
  const claim=ledger.phaseClaims[c.phase];
  // A consumed phase cannot be reset merely because a new slot starts.
@@ -78,7 +80,7 @@ export function selfTest(){
  const post={...c,phase:"POSTCHECK",slotId:"S2",now:"2030-01-01T03:30:00Z",slotStart:"2030-01-01T03:30:00Z",slotEnd:"2030-01-01T03:40:00Z"};
  const replay={...post,phase:"REPLAY",slotId:"S3",now:"2030-01-01T04:00:00Z",slotStart:"2030-01-01T04:00:00Z",slotEnd:"2030-01-01T04:10:00Z"};
  const claim=(slotId,state="UNUSED")=>({slotId,operationId:"OP",state});
- const l={workspace:"W",container:"C",epoch:"E",operationId:"OP",phaseClaims:{PRECHECK:claim("S1"),POSTCHECK:claim("S2"),REPLAY:claim("S3")}};
+ const l={workspace:"W",container:"C",epoch:"E",operationId:"OP",cooldown:null,phaseClaims:{PRECHECK:claim("S1"),POSTCHECK:claim("S2"),REPLAY:claim("S3")}};
  const env=x=>({workspace:x.workspace,container:x.container,epoch:x.epoch,operationId:x.operationId,phase:x.phase,slotId:x.slotId,reader:x.reader,observedAt:x.now});
  const e={...env(c),phaseClaimVerified:true,exactFilter:true,coverageKnown:true,queryCount:1,has_more:false,rows:[]};
  const r={workspace:"W",container:"C",epoch:"E",key:"K1",operationId:"OP",state:"NOT_ATTEMPTED",neverDispatched:true};
@@ -86,6 +88,9 @@ export function selfTest(){
  const ep={...e,...env(post),rows:[v],direct:d},rp={...r,state:"ATTEMPTED",pageId:"P"};
  const cases=[
  ["assigned read budget",()=>queryBudget(c,l).callQuery===true],
+ ["null and nonplain ledger hold",()=>[null,[],42,new Date(0)].every(x=>queryBudget(c,x).state==="HOLD_LEDGER_UNKNOWN")],
+ ["missing cooldown holds",()=>{const {cooldown,...rest}=l;return queryBudget(c,rest).state==="HOLD_COOLDOWN_UNKNOWN"}],
+ ["explicit known no cooldown candidate",()=>queryBudget(c,{...l,cooldown:null}).callQuery===true],
  ["other reader",()=>queryBudget({...c,reader:"X"},l).state==="HOLD_SCOPE_OR_READER"],
  ["phase claimed",()=>queryBudget(c,{...l,phaseClaims:{PRECHECK:claim("S1","USED")}}).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
  ["phase missing",()=>queryBudget(c,{...l,phaseClaims:{}}).state==="HOLD_PHASE_QUERY_USED_OR_UNKNOWN"],
