@@ -45,7 +45,7 @@ function pilotTick(e){return withLock(()=>{
   if(t.id!==C.task)reasonCodes.push('ID_MISMATCH');
   if(t.notes!==C.marker)reasonCodes.push('MARKER_MISMATCH');
   if(t.deleted)reasonCodes.push('DELETED_TRUTHY');
-  if(t.hidden)reasonCodes.push('HIDDEN_TRUTHY');
+  if(t.hidden&&!(t.hidden===true&&t.status==='completed'))reasonCodes.push('HIDDEN_TRUTHY');
   if(!['needsAction','completed'].includes(t.status))reasonCodes.push('STATUS_INVALID');
   if(typeof t.etag!=='string'||!t.etag)reasonCodes.push('ETAG_INVALID');
  }
