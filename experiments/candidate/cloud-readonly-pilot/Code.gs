@@ -37,7 +37,19 @@ function pilotTick(e){return withLock(()=>{
  s.state='READING';save(s);let t;
  try{t=Tasks.Tasks.get(C.list,C.task,{fields:'kind,id,selfLink,notes,status,etag,deleted,hidden'});}
  catch(_){halt(s,'HOLD_GET_UNKNOWN');return;}
- if(!t||t.kind!=='tasks#task'||t.selfLink!==C.selfLink||t.id!==C.task||t.notes!==C.marker||t.deleted||t.hidden||!['needsAction','completed'].includes(t.status)||typeof t.etag!=='string'||!t.etag){halt(s,'HOLD_IDENTITY_OR_STATE');return;}
+ const reasonCodes=[];
+ if(!t)reasonCodes.push('RESPONSE_ABSENT');
+ else{
+  if(t.kind!=='tasks#task')reasonCodes.push('KIND_MISMATCH');
+  if(t.selfLink!==C.selfLink)reasonCodes.push('SELFLINK_MISMATCH');
+  if(t.id!==C.task)reasonCodes.push('ID_MISMATCH');
+  if(t.notes!==C.marker)reasonCodes.push('MARKER_MISMATCH');
+  if(t.deleted)reasonCodes.push('DELETED_TRUTHY');
+  if(t.hidden)reasonCodes.push('HIDDEN_TRUTHY');
+  if(!['needsAction','completed'].includes(t.status))reasonCodes.push('STATUS_INVALID');
+  if(typeof t.etag!=='string'||!t.etag)reasonCodes.push('ETAG_INVALID');
+ }
+ if(reasonCodes.length){s.receipts.push({n:s.n,at,kind:'IDENTITY_OR_STATE_REJECTED',gets:1,proposals:0,reasonCodes});halt(s,'HOLD_IDENTITY_OR_STATE');return;}
  if(s.n===1&&t.status!=='needsAction'){halt(s,'HOLD_BASELINE_STATUS');return;}
  const changed=s.last!==null&&s.last!==t.status;
  if(changed&&s.etag===t.etag){halt(s,'HOLD_VERSION_INCONSISTENT');return;}
