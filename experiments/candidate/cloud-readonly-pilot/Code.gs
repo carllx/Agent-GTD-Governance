@@ -13,8 +13,9 @@ function startPilot(){return withLock(()=>{
  catch(_){throw Error('INSTALL_OUTCOME_UNKNOWN_HOLD');}
 });}
 function ownTrigger(s,t){return t.getUniqueId()===s.uid&&t.getHandlerFunction()===HANDLER;}
-function cleanupHold(s,code){s.observationResult=code;s.state='HOLD_CLEANUP';s.triggerAbsent=false;save(s);throw Error('VERIFY_TRIGGER_STOP_REQUIRED');}
-function halt(s,code){s.state=code;save(s);
+function cleanupHold(s,code){if(!s.observationResult)s.observationResult=code;s.state='HOLD_CLEANUP';s.triggerAbsent=false;save(s);throw Error('VERIFY_TRIGGER_STOP_REQUIRED');}
+function halt(s,code){if(s.triggerAbsent===true)return;
+ if(!s.observationResult)s.observationResult=code;s.state=s.observationResult;save(s);
  if(!s.uid){cleanupHold(s,code);return;}
  try{const ts=ScriptApp.getProjectTriggers();
   if(ts.length===1&&ownTrigger(s,ts[0]))ScriptApp.deleteTrigger(ts[0]);
@@ -42,6 +43,6 @@ function pilotTick(e){return withLock(()=>{
  if(changed&&s.etag===t.etag){halt(s,'HOLD_VERSION_INCONSISTENT');return;}
  s.receipts.push({n:s.n,at,kind:s.last===null?'BASELINE':changed?(s.n===3&&t.status==='completed'?'STATUS_PROPOSAL':'UNEXPECTED_DELTA'):'NO_CHANGE',gets:1,proposals:changed&&s.n===3&&t.status==='completed'?1:0,etagChanged:s.etag!==null&&s.etag!==t.etag});
  s.last=t.status;s.etag=t.etag;s.state='READY';
- save(s);if(s.n===MAX)halt(s,s.receipts[2].kind==='STATUS_PROPOSAL'&&s.receipts[3].kind==='NO_CHANGE'?'COMPLETE_OBSERVED':'COMPLETE_INSUFFICIENT');
+ if(s.n===MAX)halt(s,s.receipts[2].kind==='STATUS_PROPOSAL'&&s.receipts[3].kind==='NO_CHANGE'?'COMPLETE_OBSERVED':'COMPLETE_INSUFFICIENT');else save(s);
 });}
-function reportPilot(){const s=load();return s?{state:s.state,receipts:s.receipts,triggerAbsent:s.triggerAbsent===true}:null;}
+function reportPilot(){const s=load();return s?{state:s.state,observationResult:s.observationResult??null,receipts:s.receipts,triggerAbsent:s.triggerAbsent===true}:null;}
