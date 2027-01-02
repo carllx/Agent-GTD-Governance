@@ -123,7 +123,10 @@ function plan(c,p,bundle,ledger){
 // Mock durable pre-reservation + exact readback. No real persistence/CAS or network operation.
 async function capture(io,c,p){
  if(!validPolicy(c,p))return null;
- try{const rows=await Promise.all(K.map(k=>io.read(k)));const bundle=Object.fromEntries(K.map((k,i)=>[k,rows[i]]));return bundle;}catch{return null;}
+ // All started reads must settle before HOLD/release. A synchronous throw from one adapter must not skip joining other started reads.
+ const settled=await Promise.allSettled(K.map(k=>Promise.resolve().then(()=>io.read(k))));
+ if(settled.some(z=>z.status!=="fulfilled"))return null;
+ return Object.fromEntries(K.map((k,i)=>[k,settled[i].value]));
  // Caller must validate all true readAt values against fresh post-read live context; pre-read now is not an observation timestamp.
 }
 function exactOutput(before,after,patch){
@@ -516,6 +519,15 @@ add("latest context never re-expands tightened max age or rolls clock back",asyn
 add("unknown observation uses latest true readAt but never replays or attributes",async()=>{
  const f=clocked(fixture({failTarget:"tasks",failAfterEffect:true}));f.edit("notion",{status:"done"});const a=await runCycle(C,P,f);ok(a.sent===1&&a.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","first unknown safely held");
  const b=await runCycle(C,next(),f);ok(b.sent===0&&b.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&f.ops.length===1,"next fresh slot observes only");
+});
+add("a failed endpoint read joins other in-flight reads before HOLD or release",async()=>{
+ const f=fixture(),read=f.read.bind(f);let settled=false,release,startSlow,startFail;
+ const waiting=new Promise(r=>{release=r;}),slowStarted=new Promise(r=>{startSlow=r;}),failedStarted=new Promise(r=>{startFail=r;});
+ f.read=async k=>{if(k==="tasks"){startFail();throw Error("endpoint unavailable");}if(k==="calendar"){startSlow();await waiting;settled=true;}return read(k);};
+ let returned=false;const cycle=runCycle(C,P,f).then(r=>{returned=true;return r;});
+ await Promise.all([slowStarted,failedStarted]);await Promise.resolve();await Promise.resolve();
+ ok(!returned&&!settled,"failure cannot release while other read remains in-flight");
+ release();const r=await cycle;ok(settled&&r.state==="HOLD_READ"&&r.sent===0&&f.ops.length===0,"all read batch settled before HOLD");
 });
 const results=[];
 for(const [name,fn] of T){try{await fn();results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:String(e)});}}
