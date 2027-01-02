@@ -15,6 +15,9 @@ const fail=code=>{const e=new Error(code);e.code=code;throw e;};
 const states=["ATTEMPTED","VERIFIED","UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","ABORTED_BEFORE_DISPATCH"];
 const phases=["RESERVED","DISPATCH_STARTED","ACK","UNKNOWN","ABORTED_BEFORE_DISPATCH"];
 const separateUnknown=s=>!["VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(s);
+const deepFreeze=x=>{if(x&&typeof x==="object"){Object.values(x).forEach(deepFreeze);Object.freeze(x);}return x;};
+function reservationMatches(r,z){return z?.durableReadback===true&&z.state==="ATTEMPTED"&&z.dispatchCount===0&&z.epoch===r.epoch&&z.owner===r.owner&&eq(z.ids,r.ids)&&z.target===r.target&&z.slot===r.slot&&z.attemptId===r.attemptId&&z.slotTargetKey===r.slotTargetKey&&z.beforeVersion===r.before.version&&eq(z.patch,r.patch)&&Number.isSafeInteger(z.ledgerRevision)&&text(z.ledgerSha256);}
+function proofMatches(r,z){const a=z?.ack;return z?.verified===true&&a?.attributedToExactAttempt===true&&a.synchronousSuccess===true&&a.attemptId===r.attemptId&&a.target===r.target&&a.slot===r.slot&&a.beforeVersion===r.before.version&&eq(a.patch,r.patch)&&text(z.postVersion);}
 function privateDir(dir){
  if(!fs.constants.O_NOFOLLOW||typeof process.getuid!=="function")fail("HOLD_UNSUPPORTED_HOST");
  const full=path.resolve(dir),st=fs.lstatSync(full);
@@ -40,7 +43,9 @@ function checked(raw,binding,validate){
  for(const r of rr){
   const a=raw.audit.find(a=>a.attemptId===r.attemptId);
   if(!a||!states.includes(r.state)||!phases.includes(a.phase)||a.id!==r.id||a.target!==r.target||a.slot!==r.slot||a.slotTargetKey!==r.slotTargetKey||!eq(a.patch,r.patch)||!eq(a.before,r.before))fail("HOLD_RECEIPT_AUDIT");
-  if(r.state==="VERIFIED"&&a.phase!=="ACK")fail("HOLD_NO_ACK");
+  if(["DISPATCH_STARTED","ACK","UNKNOWN"].includes(a.phase)&&!reservationMatches(r,a.reservation))fail("HOLD_RESERVATION_PROOF");
+  if(a.phase==="ACK"&&!proofMatches(r,a.proof))fail("HOLD_EXACT_ACK_PROOF");
+  if(r.state==="VERIFIED"&&(a.phase!=="ACK"||a.proof.postVersion!==r.after?.version))fail("HOLD_NO_ACK");
   if(r.state==="ABORTED_BEFORE_DISPATCH"&&(a.phase!=="ABORTED_BEFORE_DISPATCH"||r.neverDispatched!==true))fail("HOLD_ABORT_UNPROVEN");
   if(r.state!=="ABORTED_BEFORE_DISPATCH"&&a.phase==="ABORTED_BEFORE_DISPATCH")fail("HOLD_RECEIPT_PHASE");
   if(["UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"].includes(r.state)&&a.phase==="RESERVED")fail("HOLD_UNKNOWN_WITHOUT_DISPATCH");
@@ -51,7 +56,8 @@ const sameReceipt=(a,b)=>eq([a.id,a.attemptId,a.slotTargetKey,a.mode,a.target,a.
 // Returns the controller-facing synchronous load()/save() and asynchronous currentPolicy/read/patch wrapping.
 // Caller must keep directory on an explicitly verified private local FS, provide real controller validLedger,
 // and ensure transport calls honor original/live grant, exact source/target identity, 120s and no retry.
-// No real connector transport provided by this module. Any transport ACK below is merely the supplied contract result.
+// Transport must return exact verified ACK+postVersion; plain true cannot certify effect. Only the dispatcher contract supplies it.
+// No real connector transport provided by this module; no migration or reopening of old ledger evidence.
 export function claimLedger({directory,c,validLedger,initialize,transport}){
  if(!text(directory)||!c||!text(c.epoch)||!text(c.owner)||!c.ids||typeof validLedger!=="function")fail("HOLD_ARGUMENT");
  const dir=privateDir(directory),file=path.join(dir,"ledger.json"),tmp=path.join(dir,"ledger.pending"),lock=path.join(dir,"writer.lock");
@@ -99,7 +105,7 @@ export function claimLedger({directory,c,validLedger,initialize,transport}){
     if(b.state==="ABORTED_BEFORE_DISPATCH"){
      if(a.state!=="ATTEMPTED"||d.phase!=="RESERVED"||b.neverDispatched!==true)return false;d.phase="ABORTED_BEFORE_DISPATCH";
     }else if(b.state==="VERIFIED"){
-     if(a.state!=="ATTEMPTED"||d.phase!=="ACK")return false;
+     if(a.state!=="ATTEMPTED"||d.phase!=="ACK"||d.proof?.postVersion!==b.after?.version)return false;
     }else if(b.state==="UNKNOWN"||b.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"){
      if(d.phase==="RESERVED"||!["ATTEMPTED","UNKNOWN"].includes(a.state))return false;
     }else return false;
@@ -113,11 +119,11 @@ export function claimLedger({directory,c,validLedger,initialize,transport}){
    return write(envelope(binding,current.rev+1,cp(proposed),audit));
   }catch(e){poison=true;return false;}
  }
- function setPhase(attemptId,from,to){
+ function setPhase(attemptId,from,to,details={}){
   try{
    load();const audit=cp(current.audit),a=audit.find(x=>x.attemptId===attemptId);
    if(!a||a.phase!==from)return false;
-   a.phase=to;
+   a.phase=to;Object.assign(a,cp(details));
    return write(envelope(binding,current.rev+1,cp(current.ledger),audit));
   }catch(e){poison=true;return false;}
  }
@@ -125,19 +131,21 @@ export function claimLedger({directory,c,validLedger,initialize,transport}){
   if(busy||poison||closed||!transport||typeof transport.patch!=="function")return false;
   // Only the held process may dispatch newly persisted ATTEMPTED. On a later process claim, old RESERVED
   // must not be sent, even if crash occurred before dispatch. A per-instance fresh reservation below binds it.
-  let r;
+  let r,reservation;
   try{
    const l=load(),unresolved=l.receipts.filter(x=>separateUnknown(x.state));
    if(unresolved.length!==1)return false;r=unresolved[0];
    if(r.state!=="ATTEMPTED"||r.target!==k||!eq(r.patch,update)||!eq(ids,c.ids[k])||!freshReservations.has(r.attemptId))return false;
+   reservation=deepFreeze(cp({durableReadback:true,state:"ATTEMPTED",dispatchCount:0,epoch:r.epoch,owner:r.owner,ids:r.ids,target:r.target,slot:r.slot,attemptId:r.attemptId,slotTargetKey:r.slotTargetKey,beforeVersion:r.before.version,patch:r.patch,ledgerRevision:current.rev,ledgerSha256:current.sha256}));
    freshReservations.delete(r.attemptId);
-   if(!setPhase(r.attemptId,"RESERVED","DISPATCH_STARTED"))return false;
+   if(!setPhase(r.attemptId,"RESERVED","DISPATCH_STARTED",{reservation}))return false;
   }catch{return false;}
   busy=true;
   try{
-   let ack=false;try{ack=await transport.patch(k,cp(ids),cp(update))===true;}catch{}
-   // Persist actual contract ACK/UNKNOWN before returning to the controller. Failure preserves DISPATCH_STARTED.
-   const saved=setPhase(r.attemptId,"DISPATCH_STARTED",ack?"ACK":"UNKNOWN");
+   let proof;try{proof=await transport.patch(k,cp(ids),cp(update),reservation);}catch{}
+   // Bare boolean ACK is deliberately insufficient in this integrated candidate. Exact dispatcher proof is durable.
+   const ack=proofMatches(r,proof);
+   const saved=setPhase(r.attemptId,"DISPATCH_STARTED",ack?"ACK":"UNKNOWN",ack?{proof:cp(proof)}:{});
    return ack&&saved;
   }finally{busy=false;}
  }
