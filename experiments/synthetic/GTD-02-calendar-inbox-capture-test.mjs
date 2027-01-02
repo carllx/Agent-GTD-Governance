@@ -18,6 +18,7 @@ function eventKey(e){
  const occ=e.kind==='instance'?(date(e.occurrence)?'D:'+e.occurrence:'T:'+new Date(e.occurrence).toISOString()):null;
  return JSON.stringify(['google-calendar-event',e.account,e.calendarId,e.eventId,e.seriesId,occ]);
 }
+function aliasKey(e){const k=eventKey(e);if(!k||!text(e.iCalUID))return null;const b=JSON.parse(k);return JSON.stringify([b[1],e.iCalUID,b[5]]);}
 function occurrenceFamily(e){
  const k=eventKey(e);if(!k||e.kind!=='instance')return null;
  const bits=JSON.parse(k);return JSON.stringify([bits[1],bits[2],bits[4],bits[5]]);
@@ -30,6 +31,7 @@ function range(e){
 const ref=e=>e.taskRef===null?null:(whole(e.taskRef)&&e.taskRef.verified===true&&id(e.taskRef.account)&&id(e.taskRef.listId)&&id(e.taskRef.taskId)?['google-tasks-rest',e.taskRef.account,e.taskRef.listId,e.taskRef.taskId]:false);
 function observation(e,p){
  const k=eventKey(e);if(!k||!id(e.version)||!p.calendars.includes(e.calendarId)||e.account!==p.account)return out('IDENTITY_OR_SCOPE_HOLD');
+ if(e.iCalUID!==null&&!text(e.iCalUID))return out('ICAL_UID_UNKNOWN_HOLD');
  if(e.lifecycle==='cancelled'||e.lifecycle==='deleted')return out('TERMINAL_REVIEW_NO_RECREATE');
  if(e.lifecycle!=='active'||e.type!=='default'||!range(e))return out('TYPE_OR_TIME_HOLD');
  const t=ref(e);if(t===false)return out('TASK_ID_UNVERIFIED_HOLD');
@@ -50,6 +52,7 @@ function validLedger(l,p){
  for(const r of l){
   if(!whole(r)||!text(r.key)||!id(r.op)||!id(r.version)||!Array.isArray(r.projection)||r.projection.length!==8||!text(r.projection[0])||!r.projection.slice(4,7).every(x=>x===null)||!(r.projection[7]===null||Array.isArray(r.projection[7])&&r.projection[7].length===4&&r.projection[7][0]==='google-tasks-rest'&&r.projection[7].slice(1).every(id))||!['SUBMITTED','UNKNOWN_HOLD','ACKED','STAGED','CALENDAR_ONLY','MANAGED'].includes(r.stage)||r.notionScope!==p.notionScope||r.notionContainer!==p.notionContainer||keys.has(r.key)||ops.has(r.op))return false;
   let bits;try{bits=JSON.parse(r.key);}catch{return false;}if(!Array.isArray(bits)||bits.length!==6||bits[0]!=='google-calendar-event'||bits[1]!==p.account||!p.calendars.includes(bits[2])||!id(bits[3]))return false;
+  if(r.icalAlias!==null){let ab;try{ab=JSON.parse(r.icalAlias);}catch{return false;}if(!Array.isArray(ab)||ab.length!==3||ab[0]!==bits[1]||!text(ab[1])||ab[2]!==bits[5])return false;}
   const u=r.unified?.intent;if((r.stage==='SUBMITTED'&&r.unified?.stage!=='SUBMITTED')||(r.stage==='UNKNOWN_HOLD'&&r.unified?.stage!=='UNKNOWN_HOLD')||(['ACKED','STAGED','CALENDAR_ONLY','MANAGED'].includes(r.stage)&&(r.unified?.stage!=='ACKED'||r.unified?.id!==r.target))||!u||u.calendarIdentity!==r.key||u.opId!==r.op||u.sourceScope!==p.account||u.targetScope!==r.notionScope||u.targetContainer!==r.notionContainer||!id(u.generation)||u.occurrence!==bits[5]||!same(u.source,['google-calendar-event',bits[2],bits[3]])||!same(u.fullProjection,r.projection)||u.fingerprint!==JSON.stringify([r.key,u.generation,r.projection]))return false;
   if(['STAGED','CALENDAR_ONLY','MANAGED'].includes(r.stage)&&!id(r.targetVersion))return false;
   if(['SUBMITTED','UNKNOWN_HOLD','ACKED'].includes(r.stage)&&r.targetVersion!==undefined)return false;
@@ -70,6 +73,9 @@ function currentSource(r,read){return read?.currentSource?.verified===true&&read
 function discover(events,ledger,p){
  if(!trusted(p)||!Array.isArray(events)||!validLedger(ledger,p))return out('PREFLIGHT_HOLD');
  const seen=new Set(),families=new Map(),taskIds=new Set(),proposals=[];
+ const aliases=new Map();
+ for(const e of events){const k=aliasKey(e);if(k){const other=aliases.get(k);if(other&&other!==eventKey(e))return out('ICAL_UID_OCCURRENCE_ALIAS_HOLD');aliases.set(k,eventKey(e));}}
+ for(const r of ledger){if(r.icalAlias!==null){if(!text(r.icalAlias))return out('LEDGER_ICAL_UID_HOLD');const other=aliases.get(r.icalAlias);if(other&&other!==r.key)return out('ICAL_UID_OCCURRENCE_ALIAS_HOLD');aliases.set(r.icalAlias,r.key);}}
  const opaqueEvents=new Map();
  // Duplicate event rows and moved/duplicated occurrence aliases block before any proposals.
  for(const e of events){const k=eventKey(e);if(!k||seen.has(k))return out('BATCH_IDENTITY_HOLD');seen.add(k);const opaque=JSON.stringify([e.account,e.eventId]);if(opaqueEvents.has(opaque)&&opaqueEvents.get(opaque)!==k)return out('CROSS_CALENDAR_ALIAS_HOLD');opaqueEvents.set(opaque,k);const f=occurrenceFamily(e);if(f&&families.has(f)&&families.get(f)!==k)return out('OCCURRENCE_ALIAS_HOLD');if(f)families.set(f,k);}
@@ -78,7 +84,7 @@ function discover(events,ledger,p){
   const result=observation(e,p);const k=eventKey(e),old=ledger.find(r=>r.key===k);
   if(result.state!=='ELIGIBLE'){proposals.push({key:k,state:result.state});continue;}
   const tr=result.projection[7];if(tr){const tk=JSON.stringify(tr);if(taskIds.has(tk)||ledger.some(r=>r.key!==k&&same(r.projection[7],tr)))return out('TASK_BINDING_COLLISION_HOLD');taskIds.add(tk);}
-  if(old){if(['SUBMITTED','UNKNOWN_HOLD','ACKED'].includes(old.stage))proposals.push({key:k,state:'RECHECK_EXISTING_RECEIPT_NO_REPLAY'});
+  if(old){if(old.icalAlias!==aliasKey(e)){proposals.push({key:k,state:'ICAL_UID_DRIFT_HOLD'});continue;}if(['SUBMITTED','UNKNOWN_HOLD','ACKED'].includes(old.stage))proposals.push({key:k,state:'RECHECK_EXISTING_RECEIPT_NO_REPLAY'});
    else if(old.version!==e.version||!same(old.projection,result.projection))proposals.push({key:k,state:'SOURCE_CHANGED_REVIEW_SAME_LINK'});
    else proposals.push({key:k,state:'HISTORY_ONLY_RECHECK_LIVE',target:old.target});continue;}
   // Source already in Calendar. A new staging row needs uniquely verified absent binding, not title equality.
@@ -90,7 +96,7 @@ function discover(events,ledger,p){
   const overlap=events.some(o=>eventKey(o)!==k&&o.lifecycle==='active'&&range(o)&&o.allDay===e.allDay&&Date.parse(e.start)<Date.parse(o.end)&&Date.parse(o.start)<Date.parse(e.end));
   const request=adapter(e,k,result.projection,p,operation);if(!request||typeof p.prepareUnified!=='function'){proposals.push({key:k,state:'UNIFIED_GATE_OR_MAPPING_HOLD'});continue;}
   const g=p.prepareUnified(request);if(g?.state!=='PERSIST_BEFORE_SEND_CANDIDATE'||g.willWrite!==false||!same(g.receipt?.intent,request)||g.receipt?.stage!=='SUBMITTED'){proposals.push({key:k,state:'UNIFIED_GATE_HOLD'});continue;}
-  proposals.push({key:k,state:'PERSIST_BEFORE_STAGE_CREATE_CANDIDATE',overlapAdvisory:overlap,receipt:{key:k,op:operation,version:e.version,stage:'SUBMITTED',target:null,projection:result.projection,notionScope:p.notionScope,notionContainer:p.notionContainer,unified:g.receipt}});
+  proposals.push({key:k,state:'PERSIST_BEFORE_STAGE_CREATE_CANDIDATE',overlapAdvisory:overlap,receipt:{key:k,op:operation,version:e.version,stage:'SUBMITTED',target:null,icalAlias:aliasKey(e),projection:result.projection,notionScope:p.notionScope,notionContainer:p.notionContainer,unified:g.receipt}});
  }
  return out('DISCOVERY_CANDIDATES',{proposals});
 }
@@ -122,11 +128,11 @@ function verifyClassification(r,intent,read,p,ledger){
  // Exact new version only allowed by the explicit classification transition.
  const next={...r,targetVersion:read.version};const verified=verify(next,read,p,ledger.map(x=>same(x,r)?next:x));
  if(verified.state!=='CURRENT_LINK_VERIFIED')return out('CLASSIFICATION_READBACK_HOLD');
- return out('CLASSIFICATION_VERIFIED',{receipt:{...next,stage:intent.value==='ordinary'?'CALENDAR_ONLY':'MANAGED'},removeFromPendingOnly:intent.value==='ordinary'});
+ return out('CLASSIFICATION_VERIFIED',{receipt:{...verified.receipt,userProjection:read.projection.slice(4,7),stage:intent.value==='ordinary'?'CALENDAR_ONLY':'MANAGED'},removeFromPendingOnly:intent.value==='ordinary'});
 }
 function tests(){
- const a={account:'fixture-account',calendarId:'c1',eventId:'e1',kind:'single',seriesId:null,occurrence:null,version:'v1',lifecycle:'active',type:'default',allDay:false,start:'2030-01-01T09:00:00+08:00',end:'2030-01-01T10:00:00+08:00',visibility:'default',createdInAuthorizedDiscoveryWindow:true,sensitive:false,title:'同名',taskRef:null,due:null};
- const b={...a,eventId:'e2'};const k=eventKey(a),kb=eventKey(b);
+ const a={account:'fixture-account',calendarId:'c1',eventId:'e1',iCalUID:'fixture-ical-1',kind:'single',seriesId:null,occurrence:null,version:'v1',lifecycle:'active',type:'default',allDay:false,start:'2030-01-01T09:00:00+08:00',end:'2030-01-01T10:00:00+08:00',visibility:'default',createdInAuthorizedDiscoveryWindow:true,sensitive:false,title:'同名',taskRef:null,due:null};
+ const b={...a,eventId:'e2',iCalUID:'fixture-ical-2'};const k=eventKey(a),kb=eventKey(b);
  const p={account:a.account,notionScope:'fixture-w',notionContainer:'fixture-db',calendars:['c1'],complete:true,pageChainVerified:true,scopeVerified:true,explicitAuthority:true,singleWriter:true,durableReceipt:true,currentApproval:true,allowTitleProjection:true,absentKeys:[k,kb],bindingCount:{[k]:0,[kb]:0},operationIds:{[k]:'op1',[kb]:'op2'},generations:{[k]:{key:k,generation:'g1',occurrence:null},[kb]:{key:kb,generation:'g1',occurrence:null}},prepareUnified:request=>({state:'PERSIST_BEFORE_SEND_CANDIDATE',willWrite:false,receipt:{intent:request,stage:'SUBMITTED'}})};
  const d=(es=[a],l=[],q=p)=>discover(es,l,q),first=d().proposals[0].receipt;
  const wire={trusted:true,wireCount:1,op:first.op,key:first.key,notionScope:p.notionScope,notionContainer:p.notionContainer,target:'page1',outcome:'SUCCESS',unified:{trusted:true,wireCount:1,opId:first.op,sourceScope:first.unified.intent.sourceScope,targetScope:first.unified.intent.targetScope,container:first.unified.intent.targetContainer,resultId:'page1',outcome:'SUCCESS',fingerprint:JSON.stringify([first.unified.intent.sourceScope,first.unified.intent.targetScope,first.unified.intent.source,first.unified.intent.generation,first.unified.intent.sourceVersion,first.unified.intent.targetContainer,first.unified.intent.fingerprint,first.unified.intent.desired])}};
@@ -153,9 +159,14 @@ function tests(){
  ['series master insufficient identity',()=>d([{...rec,kind:'series'}]).state==='BATCH_IDENTITY_HOLD'],
  ['same instance moved start stable id',()=>eventKey(rec)===eventKey({...rec,start:b.end,end:'2030-01-01T11:00:00+08:00'})],
  ['same original occurrence offset normalized',()=>eventKey(rec)===eventKey({...rec,occurrence:'2030-01-01T01:00:00Z'})],
- ['duplicate occurrence alias held',()=>d([rec,rec2]).state==='OCCURRENCE_ALIAS_HOLD'],
+ ['duplicate occurrence alias held',()=>['OCCURRENCE_ALIAS_HOLD','ICAL_UID_OCCURRENCE_ALIAS_HOLD'].includes(d([rec,rec2]).state)],
+ ['same iCalUID alternate calendar and event id held',()=>d([a,{...a,calendarId:'c2',eventId:'copy'}],[],{...p,calendars:['c1','c2']}).state==='ICAL_UID_OCCURRENCE_ALIAS_HOLD'],
+ ['same source identity changed iCalUID held',()=>d([{...a,iCalUID:'changed'}],[staged]).proposals[0].state==='ICAL_UID_DRIFT_HOLD'],
+ ['same iCalUID prior ledger alternate event held',()=>d([{...a,calendarId:'c2',eventId:'copy'}],[first],{...p,calendars:['c1','c2']}).state==='ICAL_UID_OCCURRENCE_ALIAS_HOLD'],
+ ['same iCalUID different recurrence instances not coalesced',()=>d([rec,{...rec,eventId:'other-instance',occurrence:'2030-01-02T09:00:00+08:00'}]).state==='DISCOVERY_CANDIDATES'],
+ ['uid absent from unverified adapter input held',()=>d([{...a,iCalUID:undefined}]).proposals[0].state==='ICAL_UID_UNKNOWN_HOLD'],
  ['same physical id new calendar distinct key',()=>eventKey(a)!==eventKey({...a,calendarId:'c2'})],
- ['same opaque id across calendars holds possible alias',()=>d([a,{...a,calendarId:'c2'}],[],{...p,calendars:['c1','c2']}).state==='CROSS_CALENDAR_ALIAS_HOLD'],
+ ['same opaque id across calendars holds possible alias',()=>['CROSS_CALENDAR_ALIAS_HOLD','ICAL_UID_OCCURRENCE_ALIAS_HOLD'].includes(d([a,{...a,calendarId:'c2'}],[],{...p,calendars:['c1','c2']}).state)],
  ['outside authorized creation window held',()=>d([{...a,createdInAuthorizedDiscoveryWindow:false}]).proposals[0].state==='OUTSIDE_OR_UNKNOWN_CAPTURE_WINDOW_HOLD'],
  ['task ref optional no auto create',()=>!d().createTasks&&ref(a)===null],
  ['task ref exact verified required',()=>d([{...a,taskRef:{...task,verified:false}}]).proposals[0].state==='TASK_ID_UNVERIFIED_HOLD'],
@@ -179,6 +190,7 @@ function tests(){
  ['user classifications legal and preserved after exact fresh source read',()=>{const changed={...read,version:'n2',classification:null,projection:[...read.projection.slice(0,4),'重要','紧急','project-1',read.projection[7]]};const v=observeUserFields(staged,changed,p,[staged]);return v.state==='USER_FIELDS_OBSERVED_PRESERVED'&&same(v.receipt.userProjection,['重要','紧急','project-1'])&&classify(v.receipt,{...choice,expectedVersion:'n2'},changed,p,[v.receipt]).intent.userFields[2]==='project-1'}],
  ['classification candidate stale source or classification readback stale source hold',()=>{const c=classify(staged,choice,read,p,[staged]);return classify(staged,choice,{...read,currentSource:{...read.currentSource,version:'v2'}},p,[staged]).state==='CLASSIFICATION_HOLD'&&verifyClassification(staged,c.intent,{...read,version:'n2',classification:'ordinary',currentSource:{...read.currentSource,version:'v2'}},p,[staged]).state==='CLASSIFICATION_READBACK_HOLD'}],
  ['classification candidate missing actual change cannot verify',()=>{const c=classify(staged,choice,read,p,[staged]);return verifyClassification(staged,c.intent,{...read,classification:'ordinary'},p,[staged]).state==='CLASSIFICATION_READBACK_HOLD'}],
+ ['classification readback preserves user projection',()=>{const changed={...read,version:'n2',classification:null,projection:[...read.projection.slice(0,4),'重要','紧急','project-2',read.projection[7]]};const o=observeUserFields(staged,changed,p,[staged]);const c=classify(o.receipt,{...choice,expectedVersion:'n2',value:'managed'},changed,p,[o.receipt]);const v=verifyClassification(o.receipt,c.intent,{...changed,version:'n3',classification:'managed'},p,[o.receipt]);return same(v.receipt.userProjection,['重要','紧急','project-2'])}],
  ['ordinary candidate not terminal',()=>{const v=classify(staged,choice,read,p,[staged]);return v.state==='CLASSIFICATION_WRITE_CANDIDATE'&&!v.receipt&&!v.removeFromPendingOnly&&!v.createTasks&&!v.writeCalendar}],
  ['ordinary verified then replay no new row',()=>{const c=classify(staged,choice,read,p,[staged]);const v=verifyClassification(staged,c.intent,{...read,version:'n2',classification:'ordinary'},p,[staged]);return v.receipt.stage==='CALENDAR_ONLY'&&v.removeFromPendingOnly&&d([a],[v.receipt]).proposals[0].state==='HISTORY_ONLY_RECHECK_LIVE'}],
  ['managed user choice same existing link',()=>{const c=classify(staged,{...choice,value:'managed'},read,p,[staged]);return verifyClassification(staged,c.intent,{...read,version:'n2',classification:'managed'},p,[staged]).receipt.stage==='MANAGED'}],
@@ -193,3 +205,4 @@ function tests(){
  const results=checks.map(([name,f])=>({name,pass:!!f()}));console.log(JSON.stringify({passed:results.filter(x=>x.pass).length,total:results.length,results}));if(results.some(x=>!x.pass))throw Error('synthetic failure');
 }
 tests();
+export {eventKey, discover, acknowledge, verify, classify, verifyClassification, observeUserFields};
