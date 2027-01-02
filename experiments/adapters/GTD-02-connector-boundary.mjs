@@ -79,18 +79,24 @@ export function writeRequest(c,p,s,b,n,k,patch,r,l){
 }
 // Independent postread only, not update response. Full returned projection raw comparison; not full hidden REST provider state.
 // A successful ACK is not alone enough; unknown effect never retried or automatically attributed.
-export function verifyPostread(k,b,before,after,patch,ack,n,p){
- if(!before?.ok||!after?.ok||before.snapshot.kind!==k||after.snapshot.kind!==k||!age(after.snapshot.readAt,p,n)||Date.parse(after.snapshot.readAt)<=Date.parse(before.snapshot.readAt)||before.snapshot.id!==after.snapshot.id||before.snapshot.container!==after.snapshot.container||before.snapshot.epoch!==after.snapshot.epoch)return hold("POSTREAD_UNPROVED");
- if(!eq(after.snapshot.values,{...before.snapshot.values,...patch}))return hold("BUSINESS_DRIFT");
+// reservation is the independently read-back, frozen ATTEMPTED ledger snapshot taken BEFORE dispatch.
+// Never synthesize it from ACK or from the post-read values; caller persists UNKNOWN on any nonverified result.
+export function verifyPostread(k,b,before,after,patch,ack,n,p,reservation){
+ const unknown=reason=>({ok:false,state:"HOLD",reason,executionState:"UNKNOWN",retry:false});
+ const r=reservation, prior=before?.snapshot, post=after?.snapshot;
+ if(!p||!prior||!str(p.epoch)||!str(p.owner)||!str(p.slot)||!str(prior.version)||!obj(patch)||!Object.keys(patch).length||!obj(p.ids)||!Array.isArray(p.ids[k])||p.ids[k].length!==2||r?.durableReadback!==true||r.state!=="ATTEMPTED"||r.dispatchCount!==0||r.epoch!==p.epoch||r.owner!==p.owner||!eq(r.ids,p.ids)||r.target!==k||r.slot!==p.slot||r.beforeVersion!==prior.version||!eq(r.patch,patch)||!str(r.attemptId)||r.slotTargetKey!==JSON.stringify(canon([p.epoch,p.ids,k,p.slot]))||prior.id!==p.ids[k][0]||prior.container!==p.ids[k][1]||prior.epoch!==p.epoch)return unknown("POSTREAD_RESERVATION_UNPROVED");
+ if(!before?.ok||!after?.ok||prior.kind!==k||post?.kind!==k||!age(post.readAt,p,n)||Date.parse(post.readAt)<=Date.parse(prior.readAt)||prior.id!==post.id||prior.container!==post.container||prior.epoch!==post.epoch)return unknown("POSTREAD_UNPROVED");
+ if(!eq(post.values,{...prior.values,...patch}))return unknown("BUSINESS_DRIFT");
  if(k==="calendar"){
  const exempt=new Set(["start","end","etag","updated","sequence"]),rest=o=>Object.fromEntries(Object.entries(o).filter(([key])=>!exempt.has(key)));
- if(!eq(rest(before.raw),rest(after.raw))||!str(after.raw.etag)||after.raw.etag===before.raw.etag)return hold("CALENDAR_RAW_DRIFT_OR_VERSION");
+ if(!obj(before.raw)||!obj(after.raw)||!eq(rest(before.raw),rest(after.raw))||!str(after.raw.etag)||after.raw.etag===before.raw.etag)return unknown("CALENDAR_RAW_DRIFT_OR_VERSION");
  }else if(k==="notion"){
+ if(!obj(b?.notion?.map))return unknown("NOTION_TARGET_MAPPING");
  const target=new Set(Object.keys(patch).map(key=>b.notion.map[key])),rest=o=>Object.fromEntries(Object.entries(o).filter(([key])=>!target.has(key)));
- if(!eq(before.schema,after.schema)||!eq(rest(before.raw),rest(after.raw)))return hold("NOTION_SCHEMA_OR_RAW_DRIFT");
- for(const key of target)if(!has(before.raw,key)||!has(after.raw,key)||before.raw[key].type!==after.raw[key].type||before.raw[key].presence!==after.raw[key].presence)return hold("NOTION_TARGET_PRESENCE");
- }else return hold("TASKS_UNAVAILABLE");
- if(ack?.attributedToExactAttempt!==true||ack?.synchronousSuccess!==true||!str(ack.attemptId)||ack.target!==k||ack.slot!==p.slot||ack.beforeVersion!==before.snapshot.version||!eq(ack.patch,patch))return {ok:false,state:"OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION",reason:"NO_ATTRIBUTABLE_ACK"};
+ if(!obj(before.raw)||!obj(after.raw)||!eq(before.schema,after.schema)||!eq(rest(before.raw),rest(after.raw)))return unknown("NOTION_SCHEMA_OR_RAW_DRIFT");
+ for(const key of target)if(!has(before.raw,key)||!has(after.raw,key)||before.raw[key].type!==after.raw[key].type||before.raw[key].presence!==after.raw[key].presence)return unknown("NOTION_TARGET_PRESENCE");
+ }else return unknown("TASKS_UNAVAILABLE");
+ if(ack?.attributedToExactAttempt!==true||ack?.synchronousSuccess!==true||ack.attemptId!==r.attemptId||ack.target!==r.target||ack.slot!==r.slot||ack.beforeVersion!==r.beforeVersion||!eq(ack.patch,r.patch))return {ok:false,state:"OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION",reason:"NO_ATTRIBUTABLE_ACK",executionState:"UNKNOWN",retry:false};
  return ok({state:"VERIFIED_EFFECT",cas:false});
 }
 // Explicit no-op runtime entry: no fake Tasks or implied capability. Host dispatcher, parser, durable private ledger and exact native
