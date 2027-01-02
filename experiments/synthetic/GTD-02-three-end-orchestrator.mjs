@@ -123,7 +123,8 @@ function plan(c,p,bundle,ledger){
 // Mock durable pre-reservation + exact readback. No real persistence/CAS or network operation.
 async function capture(io,c,p){
  if(!validPolicy(c,p))return null;
- try{const rows=await Promise.all(K.map(k=>io.read(k)));const bundle=Object.fromEntries(K.map((k,i)=>[k,rows[i]]));return K.every(k=>exact(c,p,k,bundle[k]))?bundle:null;}catch{return null;}
+ try{const rows=await Promise.all(K.map(k=>io.read(k)));const bundle=Object.fromEntries(K.map((k,i)=>[k,rows[i]]));return bundle;}catch{return null;}
+ // Caller must validate all true readAt values against fresh post-read live context; pre-read now is not an observation timestamp.
 }
 function exactOutput(before,after,patch){
  const expected={...before.values,...copy(patch)};
@@ -139,13 +140,17 @@ async function runCycle(c,p,io,mode="normal"){
  if(mode==="restore"&&!restoreScope(p))return {state:"HOLD_RESTORE_SCOPE",sent:0,newConflicts:[]};
  const initial=await livePolicy(io,c,p);
  if(!initial)return {state:"HOLD_SCOPE_CHANGED",sent:0,newConflicts:[]};
+ // Carry monotonically refreshed policy; each new observation may only tighten expiry and freshness.
+ let context=initial;
+ const refresh=async()=>{const n=await livePolicy(io,c,context);if(n)context=n;return n;};
+ const validate=b=>!!b&&K.every(k=>exact(c,context,k,b[k]));
  let ledger=io.load();
  if(!validLedger(c,ledger))return {state:"HOLD_LEDGER",sent:0,newConflicts:[]};
- const beforeRead=await livePolicy(io,c,p);
+ const beforeRead=await refresh();
  if(!beforeRead)return {state:"HOLD_SCOPE_CHANGED",sent:0,newConflicts:[]};
  let bundle=await capture(io,c,beforeRead);
- if(!bundle)return {state:"HOLD_READ",sent:0,newConflicts:[]};
- if(!await livePolicy(io,c,p))return {state:"HOLD_SCOPE_CHANGED",sent:0,newConflicts:[]};
+ if(!await refresh())return {state:"HOLD_SCOPE_CHANGED",sent:0,newConflicts:[]};
+ if(!validate(bundle))return {state:"HOLD_READ",sent:0,newConflicts:[]};
  const unknown=ledger.receipts.find(z=>!["VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(z.state));
  if(unknown){
    if(mode==="restore")return {state:"HOLD_UNKNOWN_BINDING",sent:0,newConflicts:[]};
@@ -157,7 +162,7 @@ async function runCycle(c,p,io,mode="normal"){
    // Never silently upgrade unknown ACK, replay unknown, issue a compensating write, or claim attribution.
    return {state:unknown.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"?unknown.state:"HOLD_UNKNOWN_BINDING",sent:0,newConflicts:[]};
  }
- const planned=mode==="restore"?planRestore(c,p,bundle,ledger):plan(c,p,bundle,ledger);
+ const planned=mode==="restore"?planRestore(c,context,bundle,ledger):plan(c,context,bundle,ledger);
  if(planned.state!=="PLAN")return {...planned,sent:0};
  if(planned.newConflicts.length){
    ledger.conflictIds.push(...planned.newConflicts.map(x=>x.id));
@@ -167,30 +172,30 @@ async function runCycle(c,p,io,mode="normal"){
  for(const g of planned.writes){
    const id=opid(c,ledger,g.target,g.patch,g.items,bundle,mode),attemptId=JSON.stringify([id,p.slot]),slotKey=slotTargetKey(c,g.target,p.slot);
    if(ledger.receipts.some(r=>r.slotTargetKey===slotKey||r.attemptId===attemptId||(r.id===id&&!(r.state==="ABORTED_BEFORE_DISPATCH"&&r.neverDispatched===true))))return {state:"HOLD_DUPLICATE_RECEIPT",sent,newConflicts:planned.newConflicts};
-   if(!await livePolicy(io,c,p))return {state:"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
+   if(!await refresh()||!validate(bundle))return {state:"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
    const r={id,attemptId,slotTargetKey:slotKey,mode,target:g.target,patch:g.patch,before:core(bundle[g.target]),fields:g.items.map(i=>i.field),epoch:c.epoch,owner:c.owner,ids:copy(c.ids),slot:p.slot,state:"ATTEMPTED",neverDispatched:false};
    ledger.receipts.push(r);
    if(!persist(io,ledger))return {state:"HOLD_RESERVATION",sent,newConflicts:planned.newConflicts};
    // A new invocation with ATTEMPTED never reaches dispatch; reread all exact snapshots before each serial target write.
-   const live=await livePolicy(io,c,p);
+   const live=await refresh();
    const gate=!!live;
    const check=gate?await capture(io,c,live):null;
-   if(!gate||!check||!freshEqual(check,bundle)){
+   const lastGate=gate?await refresh():null;
+   if(!gate||!lastGate||!validate(check)||!freshEqual(check,bundle)){
      // Known no dispatch, unlike crash/unknown ACK. If this receipt is not read back, ATTEMPTED remains a HOLD on future wakes.
      r.state="ABORTED_BEFORE_DISPATCH";r.neverDispatched=true;
      if(!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};
-     return {state:gate?"HOLD_PREWRITE_DRIFT":"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
+     return {state:gate&&lastGate?"HOLD_PREWRITE_DRIFT":"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
    }
-   const lastGate=await livePolicy(io,c,p);
-   const stillAllowed=!!lastGate&&K.every(k=>exact(c,lastGate,k,check[k]))&&(g.target!=="calendar"||calendarPublishGate(lastGate,check,g.patch.window));
+   const stillAllowed=!!lastGate&&validate(check)&&(g.target!=="calendar"||calendarPublishGate(lastGate,check,g.patch.window));
    if(!stillAllowed){r.state="ABORTED_BEFORE_DISPATCH";r.neverDispatched=true;if(!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};return {state:"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};}
    let ack=false;
    try{sent++;ack=await io.patch(g.target,c.ids[g.target],g.patch)===true;}catch{}
-   const postContext=await livePolicy(io,c,p); // No separate read grant modeled; revoked/expired scope preserves ATTEMPTED and stops ALL reads.
+   const postContext=await refresh(); // No separate read grant modeled; revoked/expired scope preserves ATTEMPTED and stops ALL reads.
    if(!postContext)return {state:"HOLD_POSTWRITE_SCOPE_UNKNOWN",sent,newConflicts:planned.newConflicts};
    const after=await capture(io,c,postContext);
-   if(!await livePolicy(io,c,p))return {state:"HOLD_POSTWRITE_SCOPE_UNKNOWN",sent,newConflicts:planned.newConflicts};
-   if(!after){
+   if(!await refresh())return {state:"HOLD_POSTWRITE_SCOPE_UNKNOWN",sent,newConflicts:planned.newConflicts};
+   if(!validate(after)){
       r.state="UNKNOWN";r.failurePhase="POSTREAD_UNKNOWN";
       if(!persist(io,ledger))return {state:"HOLD_LEDGER_UNKNOWN",sent,newConflicts:planned.newConflicts};
       return {state:"HOLD_POSTREAD_UNKNOWN",sent,newConflicts:planned.newConflicts};
@@ -210,8 +215,8 @@ async function runCycle(c,p,io,mode="normal"){
    if(!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};
    bundle=after;
  }
- if(!await livePolicy(io,c,p))return {state:"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
- if(mode==="restore"&&!K.every(k=>eq(bundle[k].values,p.restoreOriginal[k])))return {state:"HOLD_RESTORE_FINAL",sent,newConflicts:planned.newConflicts};
+ if(!await refresh()||!validate(bundle))return {state:"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
+ if(mode==="restore"&&!K.every(k=>eq(bundle[k].values,context.restoreOriginal[k])))return {state:"HOLD_RESTORE_FINAL",sent,newConflicts:planned.newConflicts};
  let moved=false;
  for(const d of planned.decisions.filter(z=>z.state==="AGREE")){const before=ledger.baseline[d.field].rev;setBase(ledger,d.field,d.value);moved||=before!==ledger.baseline[d.field].rev;}
  if(moved&&!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};
@@ -485,6 +490,32 @@ add("postread unknown phase durable; no replay even if phase receipt persistence
  const b=await runCycle(C,next(),f);ok(b.sent===0&&f.ops.length===1,"no repeat after phase failure");
  if(!failPostreadReceipt)ok(b.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&f.load().receipts[0].failurePhase==="POSTREAD_UNKNOWN","later observation preserves failure phase and no attribution");
  }
+});
+// Actual clock simulation: never rewrite old readAt; independent mock clock advances as read/transport takes time.
+function clocked(f,{readElapsed=1000,readOffset=0,afterReadGate=null,stepGate=0}={}){
+ let t=Date.parse(P.now),gates=0;const beforeRead=f.read,policy=f.currentPolicy;
+ f.read=async k=>{const r=await beforeRead(k);t+=readElapsed;return {...r,readAt:new Date(t+readOffset).toISOString()};};
+ f.currentPolicy=async p=>{const current=await policy(p);gates++;t+=stepGate;const q={...current,now:new Date(t).toISOString()};return afterReadGate?afterReadGate(q,gates,t):q;};return f;
+}
+add("real readAt advancing after pre-read timestamp must pass normal and restore",async()=>{
+ const f=clocked(fixture());f.edit("tasks",{status:"done",hidden:true});const r=await runCycle(C,P,f);ok(r.state==="VERIFIED_CYCLE"&&r.sent===1,"normal actual advanced readAt");
+ const g=clocked(fixture());g.edit("notion",{status:"done"});const k=await restoreCycle(C,{...P,restoreExpected:cores(g.snapshots)},g);ok(k.state==="VERIFIED_CYCLE"&&k.sent===1,"restore actual advanced readAt");
+});
+add("last actual read timestamp after fresh gate or first read too old cannot dispatch",async()=>{
+ const f=clocked(fixture(),{readOffset:10000});f.edit("tasks",{status:"done",hidden:true});const r=await runCycle(C,P,f);ok(r.state==="HOLD_READ"&&r.sent===0,"read after actual clock");
+ const g=clocked(fixture(),{readElapsed:61000});g.edit("tasks",{status:"done",hidden:true});const k=await runCycle(C,P,g);ok(k.state==="HOLD_READ"&&k.sent===0,"first of three reads exceeds 120-second ceiling");
+});
+add("policy expires or is revoked while actual business reads are in flight",async()=>{
+ const f=clocked(fixture(),{afterReadGate:(q,g)=>g===3?{...q,approvalCurrent:false}:q});f.edit("tasks",{status:"done",hidden:true});const a=await runCycle(C,P,f);ok(a.state==="HOLD_SCOPE_CHANGED"&&a.sent===0&&f.ops.length===0,"post-read revoke");
+ const g=clocked(fixture(),{readElapsed:1000});g.edit("tasks",{status:"done",hidden:true});const b=await runCycle(C,{...P,expires:new Date(Date.parse(P.now)+2500).toISOString()},g);ok(b.state==="HOLD_SCOPE_CHANGED"&&b.sent===0,"expiry during read");
+});
+add("latest context never re-expands tightened max age or rolls clock back",async()=>{
+ const f=clocked(fixture(),{afterReadGate:(q,g)=>g===3?{...q,maxAgeMs:60000}:g===4?{...q,maxAgeMs:120000}:q});f.edit("tasks",{status:"done",hidden:true});const a=await runCycle(C,P,f);ok(a.state==="HOLD_SCOPE_CHANGED"&&a.sent===0,"re-expand policy after observed tightening");
+ const g=clocked(fixture(),{afterReadGate:(q,n,t)=>n===4?{...q,now:new Date(t-1000).toISOString()}:q});g.edit("tasks",{status:"done",hidden:true});const b=await runCycle(C,P,g);ok(b.state==="HOLD_SCOPE_CHANGED"&&b.sent===0,"rollback still after original p.now but before latest live now");
+});
+add("unknown observation uses latest true readAt but never replays or attributes",async()=>{
+ const f=clocked(fixture({failTarget:"tasks",failAfterEffect:true}));f.edit("notion",{status:"done"});const a=await runCycle(C,P,f);ok(a.sent===1&&a.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","first unknown safely held");
+ const b=await runCycle(C,next(),f);ok(b.sent===0&&b.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&f.ops.length===1,"next fresh slot observes only");
 });
 const results=[];
 for(const [name,fn] of T){try{await fn();results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:String(e)});}}
