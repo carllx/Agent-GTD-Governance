@@ -1,0 +1,347 @@
+// GTD-02 three-end orchestration candidate — SYNTHETIC ONLY, no production adapter or deployment.
+// Baseline main 1c0892daa887eab50a5b69ba6fe0d87f0ce9518c; prior controller 771c4972105d0e1cfeb90ec51a87570531fcd9d2.
+// #6 comment 8300907745 sealed real two-end bounded evidence; do not replay or access those objects.
+// New synthetic gap: one explicitly bound Notion/Tasks/Calendar triad consumed by one coordinator.
+// Parallel exact reads; one grouped write per target per actual cycle; serial pre-reservation, readback, verified state.
+// Shared action title/status separate from fixed appointment window; local plan, deadlines, hierarchy and reminders not mirrored.
+// One explicit, bounded fixture approval and exact calendar publish intent; no natural language guessing, automatic creates, deletes, cancellation, or reminder replication.
+// Existing fixtures are synthetic and distinct; the actual adapter must attest identities, complete normalized properties, exact current authorization,
+// actual UTC freshness, isolated single writer, durable/fenced ledger, native provider semantics, and truthful readbacks. No CAS or real connector claim.
+// Simulated persistence is only a contract; a process restart here means calling again against surviving mock state, not actual durability.
+// In the restoration test, the coordinator's approved source-field restore is a mock stimulus; no user account or device is accessed.
+// Run: node experiments/synthetic/GTD-02-three-end-orchestrator.mjs
+export async function selfTest(){
+
+const K=["notion","tasks","calendar"];
+const C={epoch:"SYN-EPOCH-THREE",owner:"DOT-ONE",ids:{notion:["SYN-N","SYN-DB"],tasks:["SYN-T","SYN-LIST"],calendar:["SYN-E","SYN-CAL"]},linked:true};
+const A={start:"2031-01-02T10:00:00.000Z",end:"2031-01-02T10:30:00.000Z",tz:"UTC"};
+const B={start:"2031-01-02T10:30:00.000Z",end:"2031-01-02T11:00:00.000Z",tz:"UTC"};
+const D={start:"2031-01-02T11:00:00.000Z",end:"2031-01-02T11:30:00.000Z",tz:"UTC"};
+const copy=x=>JSON.parse(JSON.stringify(x));
+const canon=x=>Array.isArray(x)?x.map(canon):x&&typeof x==="object"?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canon(x[k])])):x;
+const eq=(a,b)=>JSON.stringify(canon(a))===JSON.stringify(canon(b));
+const keyset=(x,ks)=>!!x&&typeof x==="object"&&!Array.isArray(x)&&eq(Object.keys(x).sort(),[...ks].sort());
+const iso=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString()===x;
+const text=x=>typeof x==="string"&&x.length>0;
+const window=x=>keyset(x,["start","end","tz"])&&iso(x.start)&&iso(x.end)&&Date.parse(x.start)<Date.parse(x.end)&&text(x.tz);
+const statuses=["active","done"];
+const V={
+ notion:{title:"Synthetic action",status:"active",commitment:A,plan:null,hardDeadline:null,importance:null,urgency:null,parent:null,dependencies:[]},
+ tasks:{title:"Synthetic action",status:"active",due:null,hidden:false,deleted:false},
+ calendar:{summary:"Distinct Synthetic Appointment",window:A,reminders:[10],status:"confirmed",eventType:"event"},
+};
+const fields={
+ status:{left:["notion","status"],right:["tasks","status"]},
+ title:{left:["notion","title"],right:["tasks","title"]},
+ commitment:{left:["notion","commitment"],right:["calendar","window"]},
+};
+const now="2031-01-01T09:30:00.000Z";
+const P={epoch:C.epoch,owner:C.owner,approvalCurrent:true,unsealed:true,production:false,onlyWriterAttested:true,expires:"2031-01-01T10:00:00.000Z",now,maxAgeMs:120000,slot:"ACTUAL-SYN-1",actualSlot:true,approved:{notion:["status","title","commitment"],tasks:["status","title"],calendar:["window"]},publish:null,restoreApproved:true,restoreOriginal:copy(V)};
+const reject=state=>({state,writes:[],newConflicts:[],decisions:[]});
+function validPolicy(c,p){
+ return c.linked===true&&p.epoch===c.epoch&&p.owner===c.owner&&p.approvalCurrent===true&&p.unsealed===true&&p.production===false&&p.onlyWriterAttested===true&&p.actualSlot===true&&text(p.slot)&&iso(p.now)&&iso(p.expires)&&Date.parse(p.now)<Date.parse(p.expires);
+}
+function validValues(k,v){
+ if(!keyset(v,Object.keys(V[k])))return false;
+ if(k==="notion")return text(v.title)&&statuses.includes(v.status)&&window(v.commitment)&&(v.plan===null||window(v.plan))&&(v.hardDeadline===null||iso(v.hardDeadline))&&Array.isArray(v.dependencies);
+ if(k==="tasks")return text(v.title)&&statuses.includes(v.status)&&typeof v.hidden==="boolean"&&v.deleted===false&&!(v.hidden&&v.status!=="done");
+ return text(v.summary)&&window(v.window)&&Array.isArray(v.reminders)&&v.eventType==="event"&&["confirmed","cancelled"].includes(v.status);
+}
+function exact(c,p,k,r){
+ return r&&r.trusted===true&&r.complete===true&&r.kind===k&&r.epoch===c.epoch&&r.id===c.ids[k][0]&&r.container===c.ids[k][1]&&text(r.version)&&iso(r.readAt)&&Date.parse(r.readAt)<=Date.parse(p.now)&&Date.parse(p.now)-Date.parse(r.readAt)<=p.maxAgeMs&&validValues(k,r.values);
+}
+function core(r){return {kind:r.kind,id:r.id,container:r.container,epoch:r.epoch,version:r.version,values:r.values};}
+function cores(bundle){return Object.fromEntries(K.map(k=>[k,core(bundle[k])]));}
+function freshEqual(a,b){return eq(cores(a),cores(b));}
+function fieldValue(bundle,endpoint){return bundle[endpoint[0]].values[endpoint[1]];}
+function getFieldBase(ledger,field){return ledger.baseline[field].value;}
+function setBase(ledger,field,value){const old=ledger.baseline[field];if(eq(old.value,value))return;ledger.baseline[field]={value:copy(value),rev:old.rev+1};}
+function opid(c,ledger,target,patch,items,bundle){
+ return JSON.stringify(canon([c.epoch,target,c.ids[target],items.map(i=>[i.field,ledger.baseline[i.field].rev]),patch,cores(bundle)]));
+}
+function conflictId(c,ledger,field,l,r){return JSON.stringify(canon([c.epoch,field,ledger.baseline[field],l,r]));}
+function approved(p,target,key){return p.approved?.[target]?.includes(key)===true;}
+const riskSnapshot=n=>({commitment:n.values.commitment,hardDeadline:n.values.hardDeadline,dependencies:n.values.dependencies,plan:n.values.plan,parent:n.values.parent});
+function calendarPublishGate(p,bundle,desired){
+ const q=p.publish,c=bundle.calendar,n=bundle.notion;
+ return q?.approved===true&&q.eventId===c.id&&q.targetVersion===c.version&&eq(q.targetSnapshot,c.values)&&eq(q.requestedWindow,desired)&&eq(q.sourceRiskSnapshot,riskSnapshot(n))&&q.constraintsChecked===true&&q.intent==="publish_fixed_commitment"&&(!n.values.hardDeadline||Date.parse(desired.end)<=Date.parse(n.values.hardDeadline));
+}
+function plan(c,p,bundle,ledger){
+ if(!validPolicy(c,p))return reject("HOLD_SCOPE");
+ if(!K.every(k=>exact(c,p,k,bundle?.[k])))return reject("HOLD_INCOMPLETE_OR_IDENTITY");
+ if(!ledger||ledger.epoch!==c.epoch||ledger.owner!==c.owner||!keyset(ledger.baseline,Object.keys(fields))||!Array.isArray(ledger.receipts)||!Array.isArray(ledger.conflictIds))return reject("HOLD_LEDGER");
+ if(ledger.receipts.some(r=>!["VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(r.state)))return reject("HOLD_UNKNOWN_BINDING");
+ const decisions=[],groups={},newConflicts=[];
+ for(const [field,d] of Object.entries(fields)){
+   const base=getFieldBase(ledger,field),l=fieldValue(bundle,d.left),r=fieldValue(bundle,d.right);
+   if(field==="commitment"&&bundle.calendar.values.status!=="confirmed"){decisions.push({field,state:"HOLD_CALENDAR_CANCELLED"});continue;}
+   if(eq(l,r)){decisions.push({field,state:"AGREE",value:l});continue;}
+   if(!eq(l,base)&&!eq(r,base)){
+      const id=conflictId(c,ledger,field,l,r);
+      if(!ledger.conflictIds.includes(id))newConflicts.push({id,field,base,notion:l,external:r});
+      decisions.push({field,state:"CONFLICT",id});continue;
+   }
+   const fromL=!eq(l,base),destination=fromL?d.right:d.left;
+   const [target,key]=destination,source=fromL?d.left:d.right,desired=fromL?l:r;
+   if(!approved(p,target,key)){decisions.push({field,state:"HOLD_PERMISSION"});continue;}
+   // A task completion never mutates or cancels the calendar. Only the explicit linked window is mirrored.
+   if(target==="calendar"&&!calendarPublishGate(p,bundle,desired)){decisions.push({field,state:"HOLD_CALENDAR_PUBLISH"});continue;}
+   // Calendar is the real fixed commitment, not Notion flexible plan or deadline.
+   if(field==="commitment"&&target==="notion"&&bundle.notion.values.hardDeadline&&Date.parse(desired.end)>Date.parse(bundle.notion.values.hardDeadline)){decisions.push({field,state:"HOLD_DEADLINE_RISK"});continue;}
+   groups[target]??={target,patch:{},items:[]};
+   groups[target].patch[key]=copy(desired);
+   groups[target].items.push({field,source,destination,desired:copy(desired)});
+   decisions.push({field,state:"PLANNED",target,key});
+ }
+ return {state:"PLAN",writes:K.filter(k=>groups[k]).map(k=>groups[k]),decisions,newConflicts};
+}
+// Mock durable pre-reservation + exact readback. No real persistence/CAS or network operation.
+async function capture(io,c,p){
+ try{const rows=await Promise.all(K.map(k=>io.read(k)));const bundle=Object.fromEntries(K.map((k,i)=>[k,rows[i]]));return K.every(k=>exact(c,p,k,bundle[k]))?bundle:null;}catch{return null;}
+}
+function exactOutput(before,after,patch){
+ const expected={...before.values,...copy(patch)};
+ // Provider-derived hidden flag may change with completion; it is not a second business write.
+ if(before.kind==="tasks"&&Object.hasOwn(patch,"status"))expected.hidden=after.values.hidden;
+ return eq(after.values,expected);
+}
+function persist(io,x){
+ try{const ack=io.save(x);return ack===true&&eq(io.load(),x);}catch{return false;}
+}
+async function runCycle(c,p,io){
+ if(!validPolicy(c,p))return {state:"HOLD_SCOPE",sent:0,newConflicts:[]};
+ let ledger=io.load();
+ if(!ledger||ledger.epoch!==c.epoch||ledger.owner!==c.owner||!Array.isArray(ledger.receipts)||!Array.isArray(ledger.conflictIds)||!keyset(ledger.baseline,Object.keys(fields))||!Object.values(ledger.baseline).every(b=>b&&Number.isInteger(b.rev)&&b.rev>=0&&Object.hasOwn(b,"value")))return {state:"HOLD_LEDGER",sent:0,newConflicts:[]};
+ let bundle=await capture(io,c,p);
+ if(!bundle)return {state:"HOLD_READ",sent:0,newConflicts:[]};
+ if(ledger.receipts.some(z=>!z||z.epoch!==c.epoch||z.owner!==c.owner||!K.includes(z.target)||!text(z.id)||!["ATTEMPTED","UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(z.state)))return {state:"HOLD_LEDGER",sent:0,newConflicts:[]};
+ const unknown=ledger.receipts.find(z=>!["VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(z.state));
+ if(unknown){
+   const z=bundle[unknown.target];
+   if(unknown.state!=="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&z&&exactOutput(unknown.before,z,unknown.patch)){
+      unknown.state="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION";
+      if(!persist(io,ledger))return {state:"HOLD_LEDGER_UNKNOWN",sent:0,newConflicts:[]};
+   }
+   // Never silently upgrade unknown ACK, replay unknown, issue a compensating write, or claim attribution.
+   return {state:unknown.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"?unknown.state:"HOLD_UNKNOWN_BINDING",sent:0,newConflicts:[]};
+ }
+ const planned=plan(c,p,bundle,ledger);
+ if(planned.state!=="PLAN")return {...planned,sent:0};
+ if(planned.newConflicts.length){
+   ledger.conflictIds.push(...planned.newConflicts.map(x=>x.id));
+   if(!persist(io,ledger))return {state:"HOLD_LEDGER",sent:0,newConflicts:[]};
+ }
+ let sent=0;
+ for(const g of planned.writes){
+   const id=opid(c,ledger,g.target,g.patch,g.items,bundle);
+   if(ledger.receipts.some(r=>r.id===id))return {state:"HOLD_DUPLICATE_RECEIPT",sent,newConflicts:planned.newConflicts};
+   const r={id,target:g.target,patch:g.patch,before:core(bundle[g.target]),fields:g.items.map(i=>i.field),epoch:c.epoch,owner:c.owner,slot:p.slot,state:"ATTEMPTED"};
+   ledger.receipts.push(r);
+   if(!persist(io,ledger))return {state:"HOLD_RESERVATION",sent,newConflicts:planned.newConflicts};
+   // A new invocation with ATTEMPTED never reaches dispatch; reread all exact snapshots before each serial target write.
+   const live=await io.currentPolicy(p);
+   const gate=validPolicy(c,live)&&live.slot===p.slot&&eq(live.approved,p.approved)&&eq(live.publish,p.publish);
+   const check=gate?await capture(io,c,live):null;
+   if(!gate||!check||!freshEqual(check,bundle)){
+     // Known no dispatch, unlike crash/unknown ACK. If this receipt is not read back, ATTEMPTED remains a HOLD on future wakes.
+     r.state="ABORTED_BEFORE_DISPATCH";
+     if(!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};
+     return {state:gate?"HOLD_PREWRITE_DRIFT":"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
+   }
+   const lastGate=await io.currentPolicy(p);
+   const stillAllowed=validPolicy(c,lastGate)&&lastGate.slot===p.slot&&eq(lastGate.approved,p.approved)&&eq(lastGate.publish,p.publish)&&K.every(k=>exact(c,lastGate,k,check[k]))&&(g.target!=="calendar"||calendarPublishGate(lastGate,check,g.patch.window));
+   if(!stillAllowed){r.state="ABORTED_BEFORE_DISPATCH";if(!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};return {state:"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};}
+   let ack=false;
+   try{sent++;ack=await io.patch(g.target,c.ids[g.target],g.patch)===true;}catch{}
+   const postContext=await io.currentPolicy(p); // readback after attempt even if grant changes: observation only, no more dispatch.
+   const after=await capture(io,c,postContext);
+   if(!after)return {state:"HOLD_POSTREAD_UNKNOWN",sent,newConflicts:planned.newConflicts};
+   if(!K.filter(k=>k!==g.target).every(k=>eq(core(after[k]),core(check[k])))||!exactOutput(check[g.target],after[g.target],g.patch)){
+      r.state="UNKNOWN";
+      if(!persist(io,ledger))return {state:"HOLD_LEDGER_UNKNOWN",sent,newConflicts:planned.newConflicts};
+      return {state:"HOLD_POSTREAD_DRIFT",sent,newConflicts:planned.newConflicts};
+   }
+   if(!ack){r.state="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION";if(!persist(io,ledger))return {state:"HOLD_LEDGER_UNKNOWN",sent,newConflicts:planned.newConflicts};return {state:r.state,sent,newConflicts:planned.newConflicts};}
+   r.state="VERIFIED";r.after=core(after[g.target]);
+   for(const it of g.items){
+      if(!eq(fieldValue(after,it.source),it.desired)||!eq(fieldValue(after,it.destination),it.desired))return {state:"HOLD_VERIFICATION",sent,newConflicts:planned.newConflicts};
+      setBase(ledger,it.field,it.desired);
+   }
+   // Update reconciliation baseline and VERIFIED receipt as one durable state; later unknown cannot invalidate earlier verified effect.
+   if(!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};
+   bundle=after;
+ }
+ let moved=false;
+ for(const d of planned.decisions.filter(z=>z.state==="AGREE")){const before=ledger.baseline[d.field].rev;setBase(ledger,d.field,d.value);moved||=before!==ledger.baseline[d.field].rev;}
+ if(moved&&!persist(io,ledger))return {state:"HOLD_FINAL_RECEIPT",sent,newConflicts:planned.newConflicts};
+ const unresolved=planned.decisions.filter(z=>z.state==="CONFLICT"||z.state.startsWith("HOLD"));
+ return {state:unresolved.length?"PARTIAL_OR_CONFLICT":sent?"VERIFIED_CYCLE":"REPLAY_ZERO",sent,newConflicts:planned.newConflicts,decisions:planned.decisions};
+}
+async function restoreCycle(c,p,io){
+ if(p.restoreApproved!==true||!eq(p.restoreOriginal,V))return {state:"HOLD_RESTORE_SCOPE",sent:0,newConflicts:[]};
+ const l=io.load();
+ if(l?.receipts?.some(x=>!["VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(x.state)))return {state:"HOLD_UNKNOWN_BINDING",sent:0,newConflicts:[]};
+ const n=await io.read("notion");
+ if(!exact(c,p,"notion",n)||!Object.values(fields).every(d=>eq(n.values[d.left[1]],V.notion[d.left[1]])))return {state:"HOLD_RESTORE_SOURCE",sent:0,newConflicts:[]};
+ return runCycle(c,p,io);
+}
+function fixture(options={}){
+ let objects=Object.fromEntries(K.map(k=>[k,{kind:k,id:C.ids[k][0],container:C.ids[k][1],epoch:C.epoch,trusted:true,complete:true,version:k+"-0",readAt:now,values:copy(V[k])}]));
+ let ledger={epoch:C.epoch,owner:C.owner,baseline:Object.fromEntries(Object.keys(fields).map(f=>[f,{value:copy(fieldValue(objects,fields[f].left)),rev:0}])),receipts:[],conflictIds:[]};
+ let ops=[],reads=[],version=0,readCount=0,gateCalls=0;
+ const drift=(k,patch)=>{objects[k].values={...objects[k].values,...copy(patch)};objects[k].version=k+"-"+(++version);};
+ return {
+   edit(k,patch){drift(k,patch);},
+   bad(k,patch){Object.assign(objects[k],patch);},
+   get snapshots(){return copy(objects);},get ops(){return copy(ops);},get reads(){return copy(reads);},
+   async read(k){reads.push(["start",k]);readCount++;if(options.driftAtRead===readCount)drift("notion",{importance:"changed during read"});await Promise.resolve();reads.push(["end",k]);return copy(objects[k]);},
+   async currentPolicy(p){gateCalls++;return options.revokeAtGate===gateCalls?{...p,approvalCurrent:false}:options.expireAtGate===gateCalls?{...p,now:p.expires}:copy(p);},
+   load(){return copy(ledger);},
+   save(x){if(options.failReservation&&x.receipts.at(-1)?.state==="ATTEMPTED")return false;if(options.failFinal&&x.receipts.at(-1)?.state==="VERIFIED")return false;ledger=copy(x);return true;},
+   async patch(k,ids,patch){
+     if(!eq(ids,C.ids[k]))throw Error("identity");
+     ops.push({target:k,patch:copy(patch)});
+     if(options.failTarget===k&&!options.failAfterEffect)throw Error("unknown before effect");
+     drift(k,patch);
+     if(k==="tasks"&&Object.hasOwn(patch,"status"))objects.tasks.values.hidden=patch.status==="done";
+     if(options.postDriftTarget===k)drift(k,{title:"concurrent drift"});
+     if(options.failTarget===k&&options.failAfterEffect)throw Error("unknown after effect");
+     return true;
+   },
+ };
+}
+
+const T=[], add=(name,fn)=>T.push([name,fn]);
+const ok=(condition,msg)=>{if(!condition)throw Error(msg);};
+const count=(f,k)=>f.ops.filter(z=>z.target===k).length;
+const publish=(f,w)=>({...P,publish:{approved:true,eventId:f.snapshots.calendar.id,targetVersion:f.snapshots.calendar.version,targetSnapshot:f.snapshots.calendar.values,sourceRiskSnapshot:riskSnapshot(f.snapshots.notion),requestedWindow:w,constraintsChecked:true,intent:"publish_fixed_commitment"}});
+const next=(p=P,slot="ACTUAL-SYN-2")=>({...p,slot});
+add("one bound triad: independent Tasks completion + Calendar reschedule merge into one Notion write, not duplicate",async()=>{
+ const f=fixture();f.edit("tasks",{status:"done",hidden:true});f.edit("calendar",{window:B});f.edit("notion",{importance:"important"});
+ const r=await runCycle(C,P,f);
+ ok(r.state==="VERIFIED_CYCLE"&&r.sent===1,"one write");
+ ok(eq(f.ops,[{target:"notion",patch:{status:"done",commitment:B}}]),"minimal merged patch");
+ ok(f.snapshots.notion.values.importance==="important"&&f.snapshots.notion.values.plan===null,"retain Notion native fields");
+ ok(eq(f.snapshots.calendar.values.reminders,V.calendar.reminders)&&f.snapshots.calendar.values.status==="confirmed","calendar not cancelled or second reminder");
+ const e=f.reads.slice(0,6);ok(e.slice(0,3).every(x=>x[0]==="start")&&e.slice(3).every(x=>x[0]==="end"),"three concurrent read promises start before settle");
+ const replay=await runCycle(C,next(),f);ok(replay.state==="REPLAY_ZERO"&&replay.sent===0&&f.ops.length===1,"next slot zero repeat");
+});
+add("same fixture full reverse from one Notion edit to Tasks & Calendar and authorized restoration",async()=>{
+ const f=fixture();f.edit("tasks",{status:"done",hidden:true});f.edit("calendar",{window:B});const first=await runCycle(C,P,f);ok(first.sent===1,"forward");
+ f.edit("notion",{status:"active",commitment:D});const back=await runCycle(C,{...publish(f,D),slot:"ACTUAL-SYN-2"},f);
+ ok(back.state==="VERIFIED_CYCLE"&&back.sent===2&&count(f,"tasks")===1&&count(f,"calendar")===1,"reverse target writes each once");
+ ok(f.snapshots.tasks.values.status==="active"&&eq(f.snapshots.calendar.values.window,D),"both reverse values");
+ const replay=await runCycle(C,next(P,"ACTUAL-SYN-3"),f);ok(replay.state==="REPLAY_ZERO"&&f.ops.length===3,"reverse replay zero");
+ // Controlled source-side restore of this synthetic fixture only; separate operation identity and explicit permission.
+ ok(P.restoreApproved===true,"restore scope");
+ f.edit("notion",{status:V.notion.status,commitment:V.notion.commitment});
+ const restore=await restoreCycle(C,{...publish(f,A),slot:"ACTUAL-SYN-RESTORE"},f);
+ ok(restore.state==="VERIFIED_CYCLE"&&restore.sent===1&&count(f,"calendar")===2,"restoration has separate receipt");
+ ok(K.every(k=>eq(f.snapshots[k].values,V[k])),"all original business fields restored; original IDs retained");
+ ok(new Set(f.load().receipts.map(z=>z.id)).size===f.load().receipts.length,"unique receipt identities including restore");
+});
+add("simultaneous same-field conflict preserved once while independent field still syncs",async()=>{
+ const f=fixture();f.edit("notion",{title:"Notion edit"});f.edit("tasks",{title:"Tasks edit"});f.edit("calendar",{window:B});
+ const r=await runCycle(C,P,f);ok(r.state==="PARTIAL_OR_CONFLICT"&&r.sent===1&&r.newConflicts.length===1,"conflict plus independent commit");ok(eq(f.ops,[{target:"notion",patch:{commitment:B}}]),"only independent field");
+ ok(f.snapshots.notion.values.title==="Notion edit"&&f.snapshots.tasks.values.title==="Tasks edit","both retained");
+ const n=await runCycle(C,next(),f);ok(n.sent===0&&n.newConflicts.length===0&&n.state==="PARTIAL_OR_CONFLICT","same conflict no notification storm");
+});
+add("same resulting edit converges without writing and advances per-field baseline",async()=>{
+ const f=fixture();f.edit("notion",{title:"Equal edit"});f.edit("tasks",{title:"Equal edit"});let r=await runCycle(C,P,f);
+ ok(r.state==="REPLAY_ZERO"&&r.sent===0&&f.load().baseline.title.value==="Equal edit","equal no writes");
+ f.edit("tasks",{title:"Later edit"});r=await runCycle(C,next(),f);
+ ok(r.sent===1&&f.snapshots.notion.values.title==="Later edit","later current baseline");
+});
+add("Notion local edit cannot publish Calendar without exact intent; Tasks still updates",async()=>{
+ const f=fixture();f.edit("notion",{status:"done",commitment:B,plan:D});
+ const r=await runCycle(C,P,f);
+ ok(r.state==="PARTIAL_OR_CONFLICT"&&r.sent===1&&eq(f.ops,[{target:"tasks",patch:{status:"done"}}]),"only status");
+ ok(eq(f.snapshots.calendar.values.window,A)&&eq(f.snapshots.notion.values.plan,D),"local plan not appointment");
+});
+add("calendar publication stale preview or risk gate blocks all calendar writes",async()=>{
+ const f=fixture();f.edit("notion",{commitment:B});let q=publish(f,B);q.publish.targetVersion="wrong";
+ let r=await runCycle(C,q,f);ok(r.sent===0&&r.state==="PARTIAL_OR_CONFLICT","stale preview");
+ q=publish(f,B);q.publish.constraintsChecked=false;r=await runCycle(C,q,f);ok(r.sent===0,"risk gate");
+});
+add("calendar cancellation never causes task completion or deletion; independent source status can update",async()=>{
+ const f=fixture();f.edit("calendar",{status:"cancelled"});f.edit("tasks",{status:"done",hidden:true});
+ const r=await runCycle(C,P,f);
+ ok(r.state==="PARTIAL_OR_CONFLICT"&&r.sent===1&&eq(f.ops,[{target:"notion",patch:{status:"done"}}]),"independent status only");
+ ok(f.snapshots.calendar.values.status==="cancelled"&&eq(f.snapshots.calendar.values.reminders,V.calendar.reminders),"cancellation retained");
+});
+add("calendar external movement outside deadline produces HOLD, not silent projection",async()=>{
+ const f=fixture();f.edit("notion",{hardDeadline:"2031-01-02T10:45:00.000Z"});f.edit("calendar",{window:D});
+ const r=await runCycle(C,P,f);
+ ok(r.sent===0&&r.decisions.some(d=>d.state==="HOLD_DEADLINE_RISK"),"risk retained");
+});
+add("incomplete source, wrong binding, stale observation stop all writes",async()=>{
+ for(const [k,bad] of [["tasks",{complete:false}],["calendar",{id:"OTHER"}],["notion",{readAt:"2031-01-01T09:00:00.000Z"}]]){
+   const f=fixture();f.edit("tasks",{status:"done",hidden:true});f.bad(k,bad);const r=await runCycle(C,P,f);ok(r.state==="HOLD_READ"&&f.ops.length===0,"read scope");
+ }
+});
+add("partial write: prior verified Notion survives Tasks unknown and neither retries nor advances unknown baseline",async()=>{
+ const f=fixture({failTarget:"tasks",failAfterEffect:true});f.edit("tasks",{title:"External title"});f.edit("notion",{status:"done"});
+ const a=await runCycle(C,P,f);ok(a.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&a.sent===2,"partial result");
+ ok(f.load().receipts.map(x=>x.state).join(",")==="VERIFIED,OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","distinct receipts");
+ ok(f.load().baseline.title.value==="External title"&&f.load().baseline.status.value==="active","only verified field baseline");
+ const b=await runCycle(C,next(),f);ok(b.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&b.sent===0&&f.ops.length===2,"unknown no reissue or promotion");
+});
+add("unknown before effect prevents later calendar write and prevents repeat",async()=>{
+ const f=fixture({failTarget:"tasks"});f.edit("notion",{status:"done",commitment:B});
+ const a=await runCycle(C,publish(f,B),f);ok(a.state==="HOLD_POSTREAD_DRIFT"&&a.sent===1&&count(f,"calendar")===0,"halt dependent batch");
+ const b=await runCycle(C,next(publish(f,B)),f);ok(b.state==="HOLD_UNKNOWN_BINDING"&&b.sent===0&&f.ops.length===1,"no replay");
+});
+add("readback drift after actual ACK is not success",async()=>{
+ const f=fixture({postDriftTarget:"notion"});f.edit("tasks",{status:"done",hidden:true});
+ const a=await runCycle(C,P,f);ok(a.state==="HOLD_POSTREAD_DRIFT"&&a.sent===1&&f.load().baseline.status.value==="active","not verified");
+ const b=await runCycle(C,next(),f);ok(b.sent===0,"unknown no duplicate");
+});
+add("durable reservation failure and final ledger failure both fail safely",async()=>{
+ const f=fixture({failReservation:true});f.edit("tasks",{status:"done",hidden:true});const a=await runCycle(C,P,f);ok(a.state==="HOLD_RESERVATION"&&a.sent===0&&f.ops.length===0,"no write without durable precheck");
+ const g=fixture({failFinal:true});g.edit("tasks",{status:"done",hidden:true});const b=await runCycle(C,P,g);ok(b.state==="HOLD_FINAL_RECEIPT"&&b.sent===1,"effect but unknown ledger");
+ const c=await runCycle(C,next(),g);ok(c.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&c.sent===0&&g.ops.length===1,"no attribution or retry");
+});
+add("fresh target drift between read and write cannot dispatch",async()=>{
+ const f=fixture({driftAtRead:4});f.edit("tasks",{status:"done",hidden:true});
+ const r=await runCycle(C,P,f);ok(r.state==="HOLD_PREWRITE_DRIFT"&&r.sent===0&&f.ops.length===0,"exact reread gate");
+});
+add("no valid epoch or permission no real candidate operations",async()=>{
+ for(const p of [{...P,approvalCurrent:false},{...P,production:true},{...P,unsealed:false},{...P,owner:"OTHER"},{...P,expires:now}]){
+ const f=fixture();f.edit("tasks",{status:"done",hidden:true});const r=await runCycle(C,p,f);ok(r.state==="HOLD_SCOPE"&&r.sent===0,"scope");}
+ const f=fixture();f.edit("tasks",{status:"done",hidden:true});const r=await runCycle(C,{...P,approved:{...P.approved,notion:[]}},f);ok(r.sent===0&&r.state==="PARTIAL_OR_CONFLICT","field authorization");
+});
+add("known predispatch abort can recover only after fresh changed snapshot and durable no-dispatch receipt",async()=>{
+ const f=fixture({driftAtRead:4});f.edit("tasks",{status:"done",hidden:true});
+ const first=await runCycle(C,P,f);ok(first.sent===0&&f.load().receipts[0].state==="ABORTED_BEFORE_DISPATCH","known safe abort persisted");
+ const second=await runCycle(C,next(),f);ok(second.state==="VERIFIED_CYCLE"&&second.sent===1&&f.ops.length===1&&f.snapshots.notion.values.importance==="changed during read","new plan on changed exact snapshot");
+});
+add("actual approval or time window can expire after target reread; dispatch still zero",async()=>{
+ for(const options of [{revokeAtGate:2},{expireAtGate:2}]){
+ const f=fixture(options);f.edit("tasks",{status:"done",hidden:true});
+ const r=await runCycle(C,P,f);ok(r.state==="HOLD_SCOPE_CHANGED"&&r.sent===0&&f.load().receipts[0].state==="ABORTED_BEFORE_DISPATCH","fresh final permission");
+ }
+});
+add("restoration without separate scope or after unknown is not a retry",async()=>{
+ const f=fixture();f.edit("notion",{status:"done"});
+ const a=await restoreCycle(C,{...P,restoreApproved:false},f);ok(a.state==="HOLD_RESTORE_SCOPE"&&a.sent===0,"no restore write");
+ const g=fixture({failTarget:"tasks",failAfterEffect:true});g.edit("notion",{status:"done"});await runCycle(C,P,g);
+ const b=await restoreCycle(C,next(),g);ok(b.state==="HOLD_UNKNOWN_BINDING"&&b.sent===0&&g.ops.length===1,"unknown cannot restore automatically");
+});
+add("calendar explicit publish bound to source risk snapshot and true event kind",async()=>{
+ const f=fixture();f.edit("notion",{commitment:B});let q=publish(f,B);f.edit("notion",{dependencies:["SYN-CHANGED-DEP"]});
+ let r=await runCycle(C,q,f);ok(r.sent===0&&r.decisions.some(x=>x.state==="HOLD_CALENDAR_PUBLISH"),"source risk preview stale");
+ const g=fixture();g.edit("notion",{commitment:B});g.edit("calendar",{eventType:"tasks-grid-projection"});
+ r=await runCycle(C,publish(g,B),g);ok(r.state==="HOLD_READ"&&r.sent===0,"task projection is not calendar event");
+});
+add("restore scope exact original and source baseline required",async()=>{
+ const f=fixture();f.edit("notion",{status:"done"});const a=await restoreCycle(C,P,f);ok(a.state==="HOLD_RESTORE_SOURCE"&&a.sent===0,"restore cannot send arbitrary new status");
+ const b=await restoreCycle(C,{...P,restoreOriginal:{}},f);ok(b.state==="HOLD_RESTORE_SCOPE"&&b.sent===0,"restore contract exact");
+});
+const results=[];
+for(const [name,fn] of T){try{await fn();results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:String(e)});}}
+return {passed:results.filter(x=>x.pass).length,total:results.length,results};
+
+}
+const result=await selfTest();
+console.log(JSON.stringify(result,null,2));
+if(result.passed!==result.total)throw Error("Synthetic orchestration regression failed");
