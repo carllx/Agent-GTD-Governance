@@ -83,10 +83,12 @@
 | 安全边界（复用现有回执） | approval_state 与 execution_state、scope、operation_id、expiry、last_verified、unknown_effect；明确 STOPPED/SEALED 与替代路径限制 |
 
 四元核销键（候选）是 (case_id, handoff_id, parent_comment_id, body_sha256)。对实际返回的完整 UTF-8 正文计算 hash，初始无父链用 ROOT；无全文/父链则不得猜测。四元组相同只核销一次；另按 (case_id, handoff_id) 查历史键，遇异父链/异正文须隔离核证，不能自动视作独立新工作。共享 GitHub 账号、署名、Hash 不构成身份认证或业务授权。未知发送仅在同意图、同代次/范围、授权仍有效、读回确证未落库时才可按边界单次补发，不盲重试。新证据不是新授权。
+同一 GitHub 评论 ID 的原地编辑若导致 `body_sha256` 变化，默认按异正文隔离（`CONFLICT_ISOLATE`）；重要补充优先追加新评论并注明 `supersedes_comment_id`，不通过原地改写覆盖旧核销证据。
 
 ### 3.3 何时才算改善，何时继续观察
 
 观察前约定本类真实触发条件、最小适用机会数 K、预期行为、可独立复核证据及接受范围，不随事后结果修改 K。K 是事故机制决定的有限机会计数，不是硬编码的普遍天数或保证 SLA。没有真实适用机会，规则保持候选或有限验证；有机会且不符合预设标准需记录复发、重开分析。将已通过范围、仍待验证范围与接受风险理由并列保留。
+无法独立证实 `run_id` 或触发来源的可见响应记为 `OBSERVED_UNATTRIBUTED`，不计入 K 晋级分母或分子。
 
 报告缺回执必须区分计划/实际启动/业务结果：一个已关闭预期槽缺证据只标未核验；连续两个按现行规则进入 POSSIBLE_LOST_RECEIPT 并在下一合法机会精准对账；不把沉默当失败，不积压重放。晚来证据可核销其真实对应槽，但新成功不能抹去旧缺失历史。两团队采用各自可核实的实际频率和允许延迟，不宣称 15 分钟或每槽必达。全部受阻须逐目标证明阻塞与解除条件，无法核实标未知而非全局终止。
 
@@ -106,6 +108,8 @@
 | F06 发送中断与补发 | [#6 8281466231](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8281466231)：Gemini 自报 2027-01-01 两次正常静默巡检，18:41 发送中断、19:27 核原未落库后补发；后续公开回执实际可见，不独立证明内部调用日志。 | CA：同意图、同范围有效授权且确证未落库才补发一次；本案例有限恢复，非普遍传输可靠。 |
 | F07 局部停止不等项目停止 | [#26](https://github.com/carllx/Agent-GTD-Governance/issues/26) 描述 2027-01-02 #6 旧路线 A STOPPED/HOLD，未发生声称的触发器、刺激和 Notion 自动写回。 | CA：停止保护旧对象，活动许可与实际运行分开，继续其他合法缺口。禁止以本条为旧操作恢复授权。新独立试验结果仅据对应实际回执更新。 |
 | F08 跨项目交接排队 | [#26](https://github.com/carllx/Agent-GTD-Governance/issues/26) 记录用户指出跨项目协调瓶颈；并行调研不必然是开发并行。 | PA/双环：ready→review→dispatch→receipt→实际工作时间和独立产出；有真实资源冲突才解释串行。尚待真实不同项目的重叠工作与独立结果；不为验证另造测试对象。 |
+
+F07 后续独立证据索引：[#6 8300907745](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8300907745) 记录新虚构单对四轮云端只读观察、Dot 单次受控 Notion 写回、下一槽零重复及双端恢复，Gemini [8301082266](https://github.com/carllx/Agent-GTD-Governance/issues/6#issuecomment-8301082266) 对公开回执限定核销；该单对已封存、授权已消费，不改变旧 STOPPED/HOLD，亦未证生产级自动化、CAS/原子并发或三端长期联动。
 
 候选规则的 52/52 合成回放与独立反审见 [8299213079](https://github.com/carllx/Agent-GTD-Governance/issues/26#issuecomment-8299213079)、[8299324035](https://github.com/carllx/Agent-GTD-Governance/issues/26#issuecomment-8299324035)，只证明候选判断逻辑，不证明历史故障实际已关闭，也不是未来 Skill 的充分依据。
 
