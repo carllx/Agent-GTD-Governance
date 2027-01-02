@@ -12,7 +12,7 @@
 // Revocation halts business reads and writes; local ledger may record proven predispatch abort, never reissue uncertain effects.
 // Creation/capture, cancellation/reminder handling and comprehensive dependency feasibility remain out of scope.
 // Run: node experiments/synthetic/GTD-02-three-end-orchestrator.mjs
-export async function selfTest(){
+export async function selfTest(integration=false){
 
 const K=["notion","tasks","calendar"];
 const C={epoch:"SYN-EPOCH-THREE",owner:"DOT-ONE",ids:{notion:["SYN-N","SYN-DB"],tasks:["SYN-T","SYN-LIST"],calendar:["SYN-E","SYN-CAL"]},linked:true};
@@ -62,6 +62,8 @@ function setBase(ledger,field,value){const old=ledger.baseline[field];if(eq(old.
 function opid(c,ledger,target,patch,items,bundle,mode){
  return JSON.stringify(canon([c.epoch,c.ids,mode,target,items.map(i=>[i.field,ledger.baseline[i.field].rev]),patch,cores(bundle)]));
 }
+// One grouped dispatch/reservation per bound target and actual slot, independent of snapshot/version or mode.
+function slotTargetKey(c,target,slot){return JSON.stringify(canon([c.epoch,c.ids,target,slot]));}
 function validReceiptCore(c,k,r){
  return keyset(r,["kind","id","container","epoch","version","values"])&&r.kind===k&&r.epoch===c.epoch&&r.id===c.ids[k][0]&&r.container===c.ids[k][1]&&text(r.version)&&validValues(k,r.values);
 }
@@ -78,7 +80,7 @@ function validReceiptPayload(c,z){
  return !Object.hasOwn(z,"after");
 }
 function validLedger(c,l){
- return !!l&&l.epoch===c.epoch&&l.owner===c.owner&&eq(l.ids,c.ids)&&Array.isArray(l.receipts)&&Array.isArray(l.conflictIds)&&keyset(l.baseline,Object.keys(fields))&&Object.values(l.baseline).every(b=>b&&Number.isInteger(b.rev)&&b.rev>=0&&Object.hasOwn(b,"value"))&&l.receipts.every(z=>z&&z.epoch===c.epoch&&z.owner===c.owner&&eq(z.ids,c.ids)&&K.includes(z.target)&&text(z.id)&&text(z.attemptId)&&text(z.slot)&&z.attemptId===JSON.stringify([z.id,z.slot])&&validReceiptPayload(c,z)&&["ATTEMPTED","UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(z.state)&&(z.state==="ABORTED_BEFORE_DISPATCH"?z.neverDispatched===true:z.neverDispatched===false))&&new Set(l.receipts.map(z=>z.attemptId)).size===l.receipts.length;
+ return !!l&&l.epoch===c.epoch&&l.owner===c.owner&&eq(l.ids,c.ids)&&Array.isArray(l.receipts)&&Array.isArray(l.conflictIds)&&keyset(l.baseline,Object.keys(fields))&&Object.values(l.baseline).every(b=>b&&Number.isInteger(b.rev)&&b.rev>=0&&Object.hasOwn(b,"value"))&&l.receipts.every(z=>z&&z.epoch===c.epoch&&z.owner===c.owner&&eq(z.ids,c.ids)&&K.includes(z.target)&&text(z.id)&&text(z.attemptId)&&text(z.slot)&&z.attemptId===JSON.stringify([z.id,z.slot])&&z.slotTargetKey===slotTargetKey(c,z.target,z.slot)&&(!Object.hasOwn(z,"failurePhase")||z.failurePhase==="POSTREAD_UNKNOWN"&&["UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"].includes(z.state))&&validReceiptPayload(c,z)&&["ATTEMPTED","UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(z.state)&&(z.state==="ABORTED_BEFORE_DISPATCH"?z.neverDispatched===true:z.neverDispatched===false))&&new Set(l.receipts.map(z=>z.attemptId)).size===l.receipts.length&&new Set(l.receipts.map(z=>z.slotTargetKey)).size===l.receipts.length;
 }
 function sameScope(c,a,b){return validPolicy(c,b)&&b.slot===a.slot&&b.maxAgeMs<=a.maxAgeMs&&Date.parse(b.expires)<=Date.parse(a.expires)&&Date.parse(b.now)>=Date.parse(a.now)&&eq(b.approved,a.approved)&&eq(b.publish,a.publish)&&eq(b.restoreApproved,a.restoreApproved)&&eq(b.restoreOriginal,a.restoreOriginal)&&eq(b.restoreExpected,a.restoreExpected);}
 async function livePolicy(io,c,p){try{const live=await io.currentPolicy(p);return sameScope(c,p,live)?live:null;}catch{return null;}}
@@ -163,10 +165,10 @@ async function runCycle(c,p,io,mode="normal"){
  }
  let sent=0;
  for(const g of planned.writes){
-   const id=opid(c,ledger,g.target,g.patch,g.items,bundle,mode),attemptId=JSON.stringify([id,p.slot]);
-   if(ledger.receipts.some(r=>r.attemptId===attemptId||(r.id===id&&!(r.state==="ABORTED_BEFORE_DISPATCH"&&r.neverDispatched===true))))return {state:"HOLD_DUPLICATE_RECEIPT",sent,newConflicts:planned.newConflicts};
+   const id=opid(c,ledger,g.target,g.patch,g.items,bundle,mode),attemptId=JSON.stringify([id,p.slot]),slotKey=slotTargetKey(c,g.target,p.slot);
+   if(ledger.receipts.some(r=>r.slotTargetKey===slotKey||r.attemptId===attemptId||(r.id===id&&!(r.state==="ABORTED_BEFORE_DISPATCH"&&r.neverDispatched===true))))return {state:"HOLD_DUPLICATE_RECEIPT",sent,newConflicts:planned.newConflicts};
    if(!await livePolicy(io,c,p))return {state:"HOLD_SCOPE_CHANGED",sent,newConflicts:planned.newConflicts};
-   const r={id,attemptId,mode,target:g.target,patch:g.patch,before:core(bundle[g.target]),fields:g.items.map(i=>i.field),epoch:c.epoch,owner:c.owner,ids:copy(c.ids),slot:p.slot,state:"ATTEMPTED",neverDispatched:false};
+   const r={id,attemptId,slotTargetKey:slotKey,mode,target:g.target,patch:g.patch,before:core(bundle[g.target]),fields:g.items.map(i=>i.field),epoch:c.epoch,owner:c.owner,ids:copy(c.ids),slot:p.slot,state:"ATTEMPTED",neverDispatched:false};
    ledger.receipts.push(r);
    if(!persist(io,ledger))return {state:"HOLD_RESERVATION",sent,newConflicts:planned.newConflicts};
    // A new invocation with ATTEMPTED never reaches dispatch; reread all exact snapshots before each serial target write.
@@ -188,7 +190,11 @@ async function runCycle(c,p,io,mode="normal"){
    if(!postContext)return {state:"HOLD_POSTWRITE_SCOPE_UNKNOWN",sent,newConflicts:planned.newConflicts};
    const after=await capture(io,c,postContext);
    if(!await livePolicy(io,c,p))return {state:"HOLD_POSTWRITE_SCOPE_UNKNOWN",sent,newConflicts:planned.newConflicts};
-   if(!after)return {state:"HOLD_POSTREAD_UNKNOWN",sent,newConflicts:planned.newConflicts};
+   if(!after){
+      r.state="UNKNOWN";r.failurePhase="POSTREAD_UNKNOWN";
+      if(!persist(io,ledger))return {state:"HOLD_LEDGER_UNKNOWN",sent,newConflicts:planned.newConflicts};
+      return {state:"HOLD_POSTREAD_UNKNOWN",sent,newConflicts:planned.newConflicts};
+   }
    if(!K.filter(k=>k!==g.target).every(k=>eq(core(after[k]),core(check[k])))||!exactOutput(check[g.target],after[g.target],g.patch)){
       r.state="UNKNOWN";
       if(!persist(io,ledger))return {state:"HOLD_LEDGER_UNKNOWN",sent,newConflicts:planned.newConflicts};
@@ -250,10 +256,10 @@ function fixture(options={}){
    edit(k,patch){drift(k,patch);},
    bad(k,patch){Object.assign(objects[k],patch);},
    get snapshots(){return copy(objects);},get ops(){return copy(ops);},get reads(){return copy(reads);},get gateCalls(){return gateCalls;},
-   async read(k){reads.push(["start",k]);readCount++;if(options.driftAtRead===readCount)drift("notion",{importance:"changed during read"});await Promise.resolve();reads.push(["end",k]);return copy(objects[k]);},
+   async read(k){reads.push(["start",k]);readCount++;if(options.failReadAt===readCount)throw Error("synthetic postread unavailable");if(options.versionDriftAtRead===readCount)objects.notion.version="version-only-drift";if(options.driftAtRead===readCount)drift("notion",{importance:"changed during read"});await Promise.resolve();reads.push(["end",k]);return copy(objects[k]);},
    async currentPolicy(p){gateCalls++;return options.revokeAtGate===gateCalls?{...p,approvalCurrent:false}:options.expireAtGate===gateCalls?{...p,now:p.expires}:copy(p);},
    load(){return copy(ledger);},
-   save(x){if(options.failReservation&&x.receipts.at(-1)?.state==="ATTEMPTED")return false;if(options.failFinal&&x.receipts.at(-1)?.state==="VERIFIED")return false;ledger=copy(x);return true;},
+   save(x){if(options.failReservation&&x.receipts.at(-1)?.state==="ATTEMPTED")return false;if(options.failPostreadReceipt&&x.receipts.at(-1)?.failurePhase==="POSTREAD_UNKNOWN")return false;if(options.failFinal&&x.receipts.at(-1)?.state==="VERIFIED")return false;ledger=copy(x);return true;},
    async patch(k,ids,patch){
      if(!eq(ids,C.ids[k]))throw Error("identity");
      ops.push({target:k,patch:copy(patch)});
@@ -267,6 +273,7 @@ function fixture(options={}){
  };
 }
 
+if(integration===true)return {runCycle,restoreCycle,validLedger,fixture,C:copy(C),P:copy(P),V:copy(V),fields:copy(fields),cores,core};
 const T=[], add=(name,fn)=>T.push([name,fn]);
 const ok=(condition,msg)=>{if(!condition)throw Error(msg);};
 const count=(f,k)=>f.ops.filter(z=>z.target===k).length;
@@ -461,11 +468,33 @@ add("malformed durable receipt returns HOLD_LEDGER before any further business I
  const b=await runCycle(C,next(),f);ok(b.state==="HOLD_LEDGER"&&b.sent===0&&f.reads.length===n&&f.ops.length===1,"invalid payload cannot enter observation or dispatch");
  }
 });
+add("same actual slot target reservation survives version-only opid drift; new actual slot legal",async()=>{
+ const f=fixture({versionDriftAtRead:4});f.edit("tasks",{status:"done",hidden:true});
+ const a=await runCycle(C,P,f);ok(a.state==="HOLD_PREWRITE_DRIFT"&&a.sent===0,"version drift proven abort");
+ const b=await runCycle(C,P,f);ok(b.state==="HOLD_DUPLICATE_RECEIPT"&&b.sent===0&&f.load().receipts.length===1,"same target same actual slot no reentry despite changed opid");
+ const c=await runCycle(C,next(),f);const l=f.load();
+ ok(c.state==="VERIFIED_CYCLE"&&c.sent===1&&l.receipts[0].id!==l.receipts[1].id&&l.receipts[0].slotTargetKey!==l.receipts[1].slotTargetKey,"new actual slot and exact fresh snapshot legal");
+});
+add("postread unknown phase durable; no replay even if phase receipt persistence fails",async()=>{
+ for(const failPostreadReceipt of [false,true]){
+ const f=fixture({failReadAt:7,failPostreadReceipt});f.edit("tasks",{status:"done",hidden:true});
+ const a=await runCycle(C,P,f);
+ ok(a.state===(failPostreadReceipt?"HOLD_LEDGER_UNKNOWN":"HOLD_POSTREAD_UNKNOWN")&&a.sent===1,"postread phase failure");
+ const z=f.load().receipts[0];
+ ok(failPostreadReceipt?z.state==="ATTEMPTED":z.state==="UNKNOWN"&&z.failurePhase==="POSTREAD_UNKNOWN","durable phase or conservative previous reservation");
+ const b=await runCycle(C,next(),f);ok(b.sent===0&&f.ops.length===1,"no repeat after phase failure");
+ if(!failPostreadReceipt)ok(b.state==="OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION"&&f.load().receipts[0].failurePhase==="POSTREAD_UNKNOWN","later observation preserves failure phase and no attribution");
+ }
+});
 const results=[];
 for(const [name,fn] of T){try{await fn();results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:String(e)});}}
 return {passed:results.filter(x=>x.pass).length,total:results.length,results};
 
 }
-const result=await selfTest();
-console.log(JSON.stringify(result,null,2));
-if(result.passed!==result.total)throw Error("Synthetic orchestration regression failed");
+// Standalone runner only; importing the module does not execute self-tests.
+export async function integrationApi(){return selfTest(true);}
+if(typeof process!=="undefined"&&process.argv?.[1]&&import.meta.url===(await import("node:url")).pathToFileURL(process.argv[1]).href){
+ const result=await selfTest();
+ console.log(JSON.stringify(result,null,2));
+ if(result.passed!==result.total)throw Error("Synthetic orchestration regression failed");
+}
