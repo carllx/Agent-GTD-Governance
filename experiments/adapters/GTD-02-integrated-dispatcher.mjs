@@ -15,23 +15,32 @@ function sameGrant(a,b){
 }
 // Partial transport; not a triad. Construction itself does no IO. It uses exact opaque response envelopes from a PRIVATE,
 // separately authorized host. Notion parser and ACK decoder remain absent in this repository: missing -> HOLD, never infer.
-// Host contract: clock() actual ISO UTC; currentPolicy(p) -> {policy,scope}; invoke(tool,args) -> {tool,args,invocationId,completedAt,result}.
+// Host contract: clock() actual ISO UTC; currentPolicy(p) -> {policy,scope} from a fresh authoritative read during that call (not a cached grant); invoke(tool,args) -> {tool,args,invocationId,completedAt,result}.
 // invoke must execute once, without automatic retries, correlate actual native tool response to supplied request, and never forge response evidence.
 // calendarAttestation(readEnvelope) must independently prove bound calendar and UTC original zone; notionParse(readEnvelopes) must
 // retain exact raw property representations/schema/identity/pagination/precision; notionAck(writeEnvelope,reservation) must prove native synchronous exact ACK.
 export function createPartialTransport({c,binding,initialPolicy,host}){
  if(!host||typeof host.clock!=="function"||typeof host.currentPolicy!=="function"||typeof host.invoke!=="function")fail("HOLD_HOST_MISSING");
- let policy=cp(initialPolicy),scope;
+ let policy=cp(initialPolicy),scope,queue=Promise.resolve(),halted=false,lastClock=policy.now;
  const last=new Map(),expectedPost=new Map();
- async function refresh(){
-  const a=await host.currentPolicy(cp(policy)),now=host.clock();
-  if(!a||!sameGrant(policy,a.policy)||!fresh(a.policy,now)||!a.scope||a.scope.epoch!==c.epoch||!eq(a.scope.ids,c.ids)||!eq(a.scope.binding,binding)||a.scope.slot!==a.policy.slot)fail("HOLD_REAL_SCOPE");
-  policy=cp(a.policy);scope=cp(a.scope);return {policy,scope,now};
+ function clock(){const n=host.clock();if(!iso(n)||!iso(lastClock)||Date.parse(n)<Date.parse(lastClock)){halted=true;fail("HOLD_CLOCK_ROLLBACK");}lastClock=n;return n;}
+ // Serial authority refresh prevents concurrent responses from overwriting tighter expiry/freshness or revocation.
+ // A fresh authoritative policy read can retain its input timestamp. Stamp only policy.now with the actual post-check UTC;
+ // evidence readAt remains measured native receipt time, never shifted forward.
+ function refresh(){
+  const next=queue.then(async()=>{
+   if(halted)fail("HOLD_AUTHORITY_LATCHED");
+   const start=clock(),a=await host.currentPolicy(cp(policy)),now=clock();
+   if(!a||!sameGrant(policy,a.policy)||!fresh(a.policy,now)||Date.parse(now)-Date.parse(start)>a.policy.maxAgeMs||!a.scope||a.scope.epoch!==c.epoch||!eq(a.scope.ids,c.ids)||!eq(a.scope.binding,binding)||a.scope.slot!==a.policy.slot||!iso(a.scope.expires)||Date.parse(now)>=Date.parse(a.scope.expires)||a.scope.readApproved!==true||(scope&&Date.parse(a.scope.expires)>Date.parse(scope.expires))||(scope&&scope.writeApproved!==true&&a.scope.writeApproved===true))fail("HOLD_REAL_SCOPE");
+   policy={...cp(a.policy),now};scope=cp(a.scope);return {policy:cp(policy),scope:cp(scope),now};
+  });
+  queue=next.then(()=>undefined,()=>{halted=true;});return next;
  }
  async function invokeExact(req){
-  const now=host.clock(),r=await host.invoke(req.tool,cp(req.args)),end=host.clock();
+  const now=clock();if(halted||!fresh(policy,now)||!scope||Date.parse(now)>=Date.parse(scope.expires))fail("HOLD_REAL_SCOPE");
+  const r=await host.invoke(req.tool,cp(req.args)),end=clock();
   if(!r||r.tool!==req.tool||!eq(r.args,req.args)||!str(r.invocationId)||!iso(r.completedAt)||!iso(now)||!iso(end)||Date.parse(r.completedAt)<Date.parse(now)||Date.parse(r.completedAt)>Date.parse(end))fail("HOLD_TOOL_CORRELATION");
-  return r;
+  return {...r,startedAt:now};
  }
  async function readReceipt(k){
   if(k==="tasks")fail("HOLD_TASKS_UNIMPLEMENTED");
@@ -48,7 +57,8 @@ export function createPartialTransport({c,binding,initialPolicy,host}){
   const end=await refresh();
   // Earliest actual read is freshness bound even when response extraction spans multiple tools.
   const t=reads[0].completedAt;
-  if(Date.parse(end.now)-Date.parse(t)>end.policy.maxAgeMs)fail("HOLD_READ_AGE");
+  const earliest=reads[0].startedAt;
+  if(Date.parse(end.now)-Date.parse(earliest)>end.policy.maxAgeMs)fail("HOLD_READ_AGE");
   let r;
   if(k==="calendar")r=calendarReceipt(c,end.policy,end.scope,binding,end.now,t,reads[0].result,await host.calendarAttestation(reads[0]));
   else{
@@ -58,8 +68,8 @@ export function createPartialTransport({c,binding,initialPolicy,host}){
   }
   if(!r?.ok)fail(r?.reason??"HOLD_RECEIPT");
   const afterParse=await refresh();
-  if(Date.parse(afterParse.now)-Date.parse(r.snapshot.readAt)>afterParse.policy.maxAgeMs)fail("HOLD_PARSE_STALE");
-  return r;
+  if(Date.parse(afterParse.now)-Date.parse(earliest)>afterParse.policy.maxAgeMs)fail("HOLD_PARSE_STALE");
+  return {...r,earliestStart:earliest};
  }
  async function read(k){
   const r=await readReceipt(k);
@@ -106,7 +116,7 @@ export function createPartialTransport({c,binding,initialPolicy,host}){
   // controller postread target version equal this exact proof.postVersion. A boolean-only transport is rejected.
   return {verified:true,ack,postVersion:post.snapshot.version};
  }
- return {read,patch,currentPolicy:async p=>{if(!sameGrant(p,policy))fail("HOLD_POLICY_DIVERGENCE");return cp((await refresh()).policy);}};
+ return {read,patch,currentPolicy:async p=>{if(!sameGrant(p,policy))fail("HOLD_POLICY_DIVERGENCE");const a=await refresh();if([...last.values()].some(r=>Date.parse(a.now)-Date.parse(r.earliestStart)>a.policy.maxAgeMs))fail("HOLD_BATCH_AGE");return cp(a.policy);}};
 }
 export function readiness(){return {state:"HOLD_TASKS_UNIMPLEMENTED",clock:"af846a43fa1ee0ba2a954916ad0ec287dcc4c81c",ack:"b9a45c0230118d55a228e6009fcb8d6d60a9e6de",ledgerBase:"3d12fce2a440d8dbb1859fc7c6f0c189a61c5de8",exactLedgerBridge:"CANDIDATE_UNTESTED_OS",tasks:"UNIMPLEMENTED",notionRawParser:"UNIMPLEMENTED",privateHostInvoke:"UNIMPLEMENTED",realIO:false,cas:false};}
 // Full runtime refuses before any host/ledger call, even if the caller supplies fake Tasks callbacks.
