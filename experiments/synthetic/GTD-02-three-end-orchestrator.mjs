@@ -40,8 +40,9 @@ const fields={
 const now="2031-01-01T09:30:00.000Z";
 const P={epoch:C.epoch,owner:C.owner,ids:copy(C.ids),approvalCurrent:true,unsealed:true,production:false,onlyWriterAttested:true,expires:"2031-01-01T10:00:00.000Z",now,maxAgeMs:120000,slot:"ACTUAL-SYN-1",actualSlot:true,approved:{notion:["status","title","commitment"],tasks:["status","title"],calendar:["window"]},publish:null,restoreApproved:true,restoreOriginal:copy(V)};
 const reject=state=>({state,writes:[],newConflicts:[],decisions:[]});
+const MAX_APPROVED_AGE_MS=120000; // hard synthetic contract ceiling; live policy may only tighten the original approved bounds.
 function validPolicy(c,p){
- return !!p&&!!c&&c.linked===true&&keyset(c.ids,K)&&K.every(k=>Array.isArray(c.ids[k])&&c.ids[k].length===2&&c.ids[k].every(text))&&eq(p.ids,c.ids)&&p.epoch===c.epoch&&p.owner===c.owner&&p.approvalCurrent===true&&p.unsealed===true&&p.production===false&&p.onlyWriterAttested===true&&p.actualSlot===true&&text(p.slot)&&iso(p.now)&&iso(p.expires)&&Date.parse(p.now)<Date.parse(p.expires);
+ return !!p&&!!c&&c.linked===true&&keyset(c.ids,K)&&K.every(k=>Array.isArray(c.ids[k])&&c.ids[k].length===2&&c.ids[k].every(text))&&eq(p.ids,c.ids)&&p.epoch===c.epoch&&p.owner===c.owner&&p.approvalCurrent===true&&p.unsealed===true&&p.production===false&&p.onlyWriterAttested===true&&p.actualSlot===true&&text(p.slot)&&Number.isSafeInteger(p.maxAgeMs)&&p.maxAgeMs>0&&p.maxAgeMs<=MAX_APPROVED_AGE_MS&&iso(p.now)&&iso(p.expires)&&Date.parse(p.now)<Date.parse(p.expires);
 }
 function validValues(k,v){
  if(!keyset(v,Object.keys(V[k])))return false;
@@ -61,10 +62,25 @@ function setBase(ledger,field,value){const old=ledger.baseline[field];if(eq(old.
 function opid(c,ledger,target,patch,items,bundle,mode){
  return JSON.stringify(canon([c.epoch,c.ids,mode,target,items.map(i=>[i.field,ledger.baseline[i.field].rev]),patch,cores(bundle)]));
 }
-function validLedger(c,l){
- return !!l&&l.epoch===c.epoch&&l.owner===c.owner&&eq(l.ids,c.ids)&&Array.isArray(l.receipts)&&Array.isArray(l.conflictIds)&&keyset(l.baseline,Object.keys(fields))&&Object.values(l.baseline).every(b=>b&&Number.isInteger(b.rev)&&b.rev>=0&&Object.hasOwn(b,"value"))&&l.receipts.every(z=>z&&z.epoch===c.epoch&&z.owner===c.owner&&eq(z.ids,c.ids)&&K.includes(z.target)&&text(z.id)&&text(z.attemptId)&&text(z.slot)&&z.attemptId===JSON.stringify([z.id,z.slot])&&["ATTEMPTED","UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(z.state)&&(z.state==="ABORTED_BEFORE_DISPATCH"?z.neverDispatched===true:z.neverDispatched===false))&&new Set(l.receipts.map(z=>z.attemptId)).size===l.receipts.length;
+function validReceiptCore(c,k,r){
+ return keyset(r,["kind","id","container","epoch","version","values"])&&r.kind===k&&r.epoch===c.epoch&&r.id===c.ids[k][0]&&r.container===c.ids[k][1]&&text(r.version)&&validValues(k,r.values);
 }
-function sameScope(c,a,b){return validPolicy(c,b)&&b.slot===a.slot&&eq(b.approved,a.approved)&&eq(b.publish,a.publish)&&eq(b.restoreApproved,a.restoreApproved)&&eq(b.restoreOriginal,a.restoreOriginal)&&eq(b.restoreExpected,a.restoreExpected);}
+function validReceiptPayload(c,z){
+ const k=z.target;
+ if(!["normal","restore"].includes(z.mode)||!validReceiptCore(c,k,z.before)||!Array.isArray(z.fields)||!z.fields.length||new Set(z.fields).size!==z.fields.length)return false;
+ const keys=[];
+ for(const f of z.fields){if(!Object.hasOwn(fields,f))return false;const d=fields[f],ep=[d.left,d.right].find(e=>e[0]===k);if(!ep)return false;keys.push(ep[1]);}
+ if(!keyset(z.patch,keys))return false;
+ const expected={...z.before.values,...z.patch};
+ if(k==="tasks"&&Object.hasOwn(z.patch,"status"))expected.hidden=z.patch.status==="done";
+ if(!validValues(k,expected))return false;
+ if(z.state==="VERIFIED")return validReceiptCore(c,k,z.after)&&exactOutput(z.before,z.after,z.patch);
+ return !Object.hasOwn(z,"after");
+}
+function validLedger(c,l){
+ return !!l&&l.epoch===c.epoch&&l.owner===c.owner&&eq(l.ids,c.ids)&&Array.isArray(l.receipts)&&Array.isArray(l.conflictIds)&&keyset(l.baseline,Object.keys(fields))&&Object.values(l.baseline).every(b=>b&&Number.isInteger(b.rev)&&b.rev>=0&&Object.hasOwn(b,"value"))&&l.receipts.every(z=>z&&z.epoch===c.epoch&&z.owner===c.owner&&eq(z.ids,c.ids)&&K.includes(z.target)&&text(z.id)&&text(z.attemptId)&&text(z.slot)&&z.attemptId===JSON.stringify([z.id,z.slot])&&validReceiptPayload(c,z)&&["ATTEMPTED","UNKNOWN","OBSERVED_AFTER_UNKNOWN_NO_ATTRIBUTION","VERIFIED","ABORTED_BEFORE_DISPATCH"].includes(z.state)&&(z.state==="ABORTED_BEFORE_DISPATCH"?z.neverDispatched===true:z.neverDispatched===false))&&new Set(l.receipts.map(z=>z.attemptId)).size===l.receipts.length;
+}
+function sameScope(c,a,b){return validPolicy(c,b)&&b.slot===a.slot&&b.maxAgeMs<=a.maxAgeMs&&Date.parse(b.expires)<=Date.parse(a.expires)&&Date.parse(b.now)>=Date.parse(a.now)&&eq(b.approved,a.approved)&&eq(b.publish,a.publish)&&eq(b.restoreApproved,a.restoreApproved)&&eq(b.restoreOriginal,a.restoreOriginal)&&eq(b.restoreExpected,a.restoreExpected);}
 async function livePolicy(io,c,p){try{const live=await io.currentPolicy(p);return sameScope(c,p,live)?live:null;}catch{return null;}}
 function conflictId(c,ledger,field,l,r){return JSON.stringify(canon([c.epoch,field,ledger.baseline[field],l,r]));}
 function approved(p,target,key){return p.approved?.[target]?.includes(key)===true;}
@@ -427,6 +443,23 @@ add("red team: restoration drift during prewrite reread never dispatches",async(
  const f=fixture({driftAtRead:4});f.edit("notion",{status:"done"});
  const r=await restoreCycle(C,{...P,restoreExpected:cores(f.snapshots)},f);
  ok(r.state==="HOLD_PREWRITE_DRIFT"&&r.sent===0&&f.ops.length===0&&f.load().receipts[0].neverDispatched===true,"restore exact live snapshots gate");
+});
+add("freshness/expiry guard rejects enlarged live or caller bounds before any business reads",async()=>{
+ const f=fixture();f.edit("tasks",{status:"done",hidden:true});f.bad("tasks",{readAt:"2020-01-01T09:00:00.000Z"});
+ const original=f.currentPolicy;f.currentPolicy=async p=>({...await original(p),maxAgeMs:Number.MAX_SAFE_INTEGER});
+ const a=await runCycle(C,P,f);ok(a.state==="HOLD_SCOPE_CHANGED"&&a.sent===0&&f.reads.length===0,"expanded live freshness hold");
+ const b=await runCycle(C,{...P,maxAgeMs:Number.MAX_SAFE_INTEGER},f);ok(b.state==="HOLD_SCOPE"&&b.sent===0&&f.reads.length===0,"expanded caller freshness hold");
+ const g=fixture();g.currentPolicy=async p=>({...p,expires:"2032-01-01T10:00:00.000Z"});
+ const c=await runCycle(C,P,g);ok(c.state==="HOLD_SCOPE_CHANGED"&&g.reads.length===0,"expanded expiry hold");
+ const h=fixture();h.currentPolicy=async p=>({...p,maxAgeMs:60000,expires:"2031-01-01T09:45:00.000Z"});
+ h.edit("tasks",{status:"done",hidden:true});const d=await runCycle(C,P,h);ok(d.state==="VERIFIED_CYCLE"&&d.sent===1,"tightened scope accepted");
+});
+add("malformed durable receipt returns HOLD_LEDGER before any further business IO",async()=>{
+ for(const mutate of [z=>delete z.before,z=>delete z.patch,z=>{z.before.values={};},z=>{z.patch={unexpected:true};},z=>{z.fields=["commitment"];}]){
+ const f=fixture({failTarget:"tasks"});f.edit("notion",{status:"done"});const a=await runCycle(C,P,f);ok(a.sent===1&&f.load().receipts[0].state==="UNKNOWN","unknown fixture");
+ const l=f.load();mutate(l.receipts[0]);f.save(l);const n=f.reads.length;
+ const b=await runCycle(C,next(),f);ok(b.state==="HOLD_LEDGER"&&b.sent===0&&f.reads.length===n&&f.ops.length===1,"invalid payload cannot enter observation or dispatch");
+ }
 });
 const results=[];
 for(const [name,fn] of T){try{await fn();results.push({name,pass:true});}catch(e){results.push({name,pass:false,error:String(e)});}}
